@@ -18,17 +18,19 @@
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-4f6f8f?style=flat-square&amp;logo=windows&amp;logoColor=white">
   <img alt="After Effects 2021+" src="https://img.shields.io/badge/After%20Effects-2021%2B-5f8a74?style=flat-square">
   <img alt="CEP 11" src="https://img.shields.io/badge/CEP-11-6b7f95?style=flat-square">
-  <img alt="DreamEngine Hub 0.3.0-beta.1" src="https://img.shields.io/badge/Hub-0.3.0--beta.1-6f8f9a?style=flat-square">
-  <img alt="DreamEngine Panel 0.3.0" src="https://img.shields.io/badge/Panel-0.3.0-7f9c88?style=flat-square">
+  <img alt="DreamEngine Hub 0.3.3-beta.1" src="https://img.shields.io/badge/Hub-0.3.3--beta.1-6f8f9a?style=flat-square">
+  <img alt="DreamEngine Panel 0.3.3" src="https://img.shields.io/badge/Panel-0.3.3-7f9c88?style=flat-square">
 </p>
 
 > **Beta status:** DreamEngine targets Windows. The main workflows are validated on After Effects 2021 / CEP 11. Later AE releases have not completed full validation.
 
 ## Download and install
 
-Current release: **DreamEngine 0.3.0 / v0.3.0-beta.1**
+Current source version: **DreamEngine 0.3.3 (Hub 0.3.3-beta.1 / Panel 0.3.3)**
 
-Download from [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.0-beta.1):
+The latest installer published on GitHub is still **v0.3.0-beta.1**. After 0.3.3 is released, use the newest assets on Releases.
+
+Download from [GitHub Releases](https://github.com/yoanx/DreamEngine/releases):
 
 - `DreamEngine-Hub-Setup-0.3.0.exe`
 - `SHA256SUMS.txt`
@@ -56,8 +58,8 @@ The installer is unsigned, so Windows SmartScreen may show an "Unknown publisher
 
 Hub is a standalone manager that runs outside the active AE process:
 
-- Add, rename, favorite, categorize, and long-press to delete `.ffx` presets.
-- Render offline previews and animated frame sequences for plugin presets.
+- Add, rename, favorite, categorize, and long-press to delete `.ffx` presets; user presets are shown as expandable folder trees.
+- Render offline previews and single-file animated WebP previews for plugin presets.
 - Render third-party effect previews one by one in isolated AE instances using the current AE plugin catalog.
 - Browse built-in and third-party plugin effects by AE category in the Effects Library; entries without a preview show as pending.
 - Clear one preset's previous preview or force a fresh single-preset render.
@@ -73,9 +75,10 @@ Preset categories and preset favorites are shared between the panel and Hub.
 **Preset library**
 
 - Import `.ffx` files through the file picker or drag and drop.
+- User presets are shown as expandable folder trees, and folder counts include subfolders.
 - Create, rename, and delete categories in the left sidebar. Drag the divider to resize the sidebar; double-click it or click "«" to collapse, then use "分类 »" in the toolbar to expand.
 - Favorites are an independent filter and can be combined with categories.
-- Animated presets play while hovered; static previews show an orange dot in the upper-right corner.
+- Animated previews use single-file animated WebP and play while hovered; static previews show an orange dot in the upper-right corner.
 - The context menu provides rename, favorite, skip-render, render-only, delete, and move-to-category actions.
 - "Skip render" removes that preset's index and frame files, returns it to the unrendered state, and includes it in the next batch render again.
 - Long-press a card or use the context menu to delete its `.ffx` file from the preset library.
@@ -83,7 +86,7 @@ Preset categories and preset favorites are shared between the panel and Hub.
 
 **Effects library**
 
-- Same layout as the preset library: a resizable/collapsible category sidebar, a preview grid with search and source filter, and hover playback.
+- Same layout as the preset library: a resizable/collapsible category sidebar, a preview grid with persistent search and source filtering, and hover playback.
 - Lists built-in effects and the third-party effects from the Plugin Effects catalog together: entries with a preview play on hover, entries without one show a pending placeholder.
 - The sidebar groups entries by source (AE Built-in / BCC / Sapphire / Red Giant / RE:Vision / Video Copilot / Other); each group can be expanded or collapsed and the collapsed state is remembered. Categories and groups come from the current AE scan.
 - Categories follow the current AE: built-in effects use the localized AE categories from the bilingual name table, plugin effects use the categories from the plugin catalog scan.
@@ -107,6 +110,7 @@ Preset categories and preset favorites are shared between the panel and Hub.
 
 **Settings and diagnostics**
 
+- The AE panel no longer has a separate Settings page; preview backgrounds, preview output paths, and related options are managed centrally in Hub.
 - Inspect Hub, panel, and built-in preview versions.
 - Check GitHub Releases from the About page and open the download page when a newer release is available.
 - Detect installed AE versions and current AE status.
@@ -118,15 +122,17 @@ Preset categories and preset favorites are shared between the panel and Hub.
 **Effects**
 
 - Sort by name or category and filter by plugin source.
+- The search box stays pinned at the top of the content area across Effects, Presets, and Media views.
 - Animated previews play on hover; static previews stay still.
 - Double-click an effect or use its add button to apply it to the selected layer.
 - Favorite effects and combine favorites with category filters.
 - Previews prefer the current AE major version and silently fall back to same-name previews from other versions.
-- General footage-style effect previews can use a custom background uploaded from Settings.
+- Custom backgrounds for general footage-style effects are managed centrally on Hub's Settings page.
 
 **Presets**
 
 - Browse imported presets and their previews.
+- User presets are shown as expandable folder trees, and folder counts include subfolders.
 - The preset library stays in sync with Hub: it recursively shows the user library and merges AE installed/User Presets indexed by Hub. External presets are grouped by AE source folder, stay read-only, and are not copied.
 - Click to apply a preset; long-press to delete a preset inside the library.
 - Categories and favorites are shared bidirectionally with Hub.
@@ -162,11 +168,17 @@ Preset categories and preset favorites are shared between the panel and Hub.
 
 Without `ffmpeg`, audio waveforms, playback, and import still work; thumbnails and previews for some incompatible video formats may be blank.
 
-## Screenshots
+## Product screenshots
 
 **After Effects panel**
 
-![DreamEngine effects panel](assets/screenshots/ae-panel.png)
+| Effects | Presets |
+| :---: | :---: |
+| ![DreamEngine effects library](assets/screenshots/ae-panel-effects.png) | ![DreamEngine preset library](assets/screenshots/ae-panel.png) |
+
+| Curves | Media |
+| :---: | :---: |
+| ![DreamEngine curves](assets/screenshots/ae-panel-curves.png) | ![DreamEngine media](assets/screenshots/ae-panel-materials.png) |
 
 **DreamEngine Hub**
 

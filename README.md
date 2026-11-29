@@ -18,17 +18,19 @@
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-4f6f8f?style=flat-square&amp;logo=windows&amp;logoColor=white">
   <img alt="After Effects 2021+" src="https://img.shields.io/badge/After%20Effects-2021%2B-5f8a74?style=flat-square">
   <img alt="CEP 11" src="https://img.shields.io/badge/CEP-11-6b7f95?style=flat-square">
-  <img alt="DreamEngine Hub 0.3.0-beta.1" src="https://img.shields.io/badge/Hub-0.3.0--beta.1-6f8f9a?style=flat-square">
-  <img alt="DreamEngine Panel 0.3.0" src="https://img.shields.io/badge/Panel-0.3.0-7f9c88?style=flat-square">
+  <img alt="DreamEngine Hub 0.3.3-beta.1" src="https://img.shields.io/badge/Hub-0.3.3--beta.1-6f8f9a?style=flat-square">
+  <img alt="DreamEngine Panel 0.3.3" src="https://img.shields.io/badge/Panel-0.3.3-7f9c88?style=flat-square">
 </p>
 
 > **Beta 状态**：DreamEngine 面向 Windows，当前在 After Effects 2021 / CEP 11 上完成主要实机验证。更新版本的 AE 尚未完成完整验收。
 
 ## 下载与安装
 
-当前版本：**DreamEngine 0.3.0 / v0.3.0-beta.1**
+当前源码版本：**DreamEngine 0.3.3（Hub 0.3.3-beta.1 / Panel 0.3.3）**
 
-从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.0-beta.1) 下载：
+GitHub 上当前已发布安装包仍为 **v0.3.0-beta.1**；发布 0.3.3 后请以 Releases 中的最新资产为准。
+
+从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases) 下载：
 
 - `DreamEngine-Hub-Setup-0.3.0.exe`
 - `SHA256SUMS.txt`
@@ -56,8 +58,8 @@
 
 Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 
-- 添加、重命名、收藏、分类和长按删除 `.ffx` 预设。
-- 为第三方插件预设生成离线预览图与动态帧序列。
+- 添加、重命名、收藏、分类和长按删除 `.ffx` 预设；用户预设按文件夹分层展示，可展开或收起。
+- 为第三方插件预设生成离线预览图和单文件动画 WebP。
 - 使用当前 AE 的插件清单，在独立 AE 实例中逐条生成第三方效果预览。
 - 在「效果库」按 AE 分类浏览内置效果和第三方插件效果，未生成预览的条目显示为待渲染。
 - 对单条预设清空旧预览，或强制单独重渲。
@@ -73,9 +75,10 @@ Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 **预设库**
 
 - 支持文件选择或拖入 `.ffx`。
+- 用户预设按文件夹分层展示，支持展开或收起；目录计数包含子目录。
 - 左侧分类支持新建、重命名和删除；分类栏可拖动调整宽度，双击分隔条或点「«」收起，收起后点工具栏「分类 »」展开。
 - 收藏是独立筛选，可与分类组合使用。
-- 动态预设悬停播放；静态预览以右上角橙色圆点标识。
+- 动态预览使用单文件动画 WebP，悬停播放；静态预览以右上角橙色圆点标识。
 - 右键菜单提供：重命名、收藏、取消渲染、单独渲染、删除预设、移动到分类。
 - “取消渲染”会删除该预设的索引与帧文件，使其回到待渲染状态，并重新参与下一次批量渲染。
 - 长按卡片或使用右键菜单可删除预设库中的 `.ffx`。
@@ -83,7 +86,7 @@ Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 
 **效果库**
 
-- 与预设库同款布局：左侧分类栏可拖动/收起，右侧预览网格支持搜索、来源筛选和悬停播放。
+- 与预设库同款布局：左侧分类栏可拖动/收起，右侧预览网格提供常驻搜索、来源筛选和悬停播放。
 - 内置效果与「渲染 → 插件效果」里扫描到的第三方效果统一列出：已生成预览的悬停播放，还没生成的显示为「待渲染」占位。
 - 左侧按来源分组（AE 内置 / BCC / Sapphire / Red Giant / RE:Vision / Video Copilot / 其它插件），每组可展开或折叠，折叠状态会被记住；分类与分组都来自当前 AE 的扫描结果。
 - 分类同步当前 AE：内置效果用双语名字表里的 AE 分类，插件效果用插件目录扫描到的 AE 分类。
@@ -107,6 +110,7 @@ Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 
 **设置与诊断**
 
+- 面板不再提供独立设置页；预览背景、预览产物目录等统一在 Hub 设置中管理。
 - 查看 Hub、面板和内置预览版本。
 - 在介绍页检查 GitHub Releases 更新，并在发现新版本时打开下载页。
 - 查看已安装的 AE 版本与运行状态。
@@ -118,14 +122,16 @@ Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 **效果**
 
 - 按名称或分类排序，按插件来源筛选。
+- 搜索框常驻在内容顶部；切换效果、预设或素材视图时无需重新展开。
 - 动态预览悬停播放，静态效果保持静止。
 - 双击效果或点击卡片上的添加按钮，将效果加入当前选中图层。
 - 收藏效果，并与分类条件组合筛选。
-- 可在设置中上传普通画面类效果的自定义预览背景。
+- 普通画面类效果的自定义预览背景在 Hub 的设置页统一管理。
 
 **预设**
 
 - 浏览已导入预设及预览。
+- 用户预设按文件夹分层展示，可展开或收起；目录计数包含子目录。
 - 预设库与 Hub 同步：递归显示用户库，并合并 Hub 索引的 AE 安装预设和 User Presets；外部预设按 AE 来源文件夹分类、只读且不复制文件。
 - 单击应用预设；长按可删除库内预设。
 - 分类和收藏与 Hub 双向共用。
@@ -161,11 +167,17 @@ Hub 是不依赖 AE 主进程的独立管理程序，主要用于：
 
 未安装 `ffmpeg` 时，音频波形、播放和导入仍可使用；部分不兼容视频的缩略图/预览可能显示为空。
 
-## 实机截图
+## 产品截图
 
 **After Effects 面板**
 
-![DreamEngine 效果面板](assets/screenshots/ae-panel.png)
+| 效果 | 预设 |
+| :---: | :---: |
+| ![DreamEngine 效果库](assets/screenshots/ae-panel-effects.png) | ![DreamEngine 预设库](assets/screenshots/ae-panel.png) |
+
+| 曲线 | 素材 |
+| :---: | :---: |
+| ![DreamEngine 曲线](assets/screenshots/ae-panel-curves.png) | ![DreamEngine 素材](assets/screenshots/ae-panel-materials.png) |
 
 **DreamEngine Hub**
 
