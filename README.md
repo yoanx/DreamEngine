@@ -26,13 +26,11 @@
 
 ## 下载与安装
 
-当前源码版本：**DreamEngine 0.3.3（Hub 0.3.3-beta.1 / Panel 0.3.3）**
+当前发布：**DreamEngine 0.3.3 / v0.3.3-beta.1**
 
-GitHub 上当前已发布安装包仍为 **v0.3.0-beta.1**；发布 0.3.3 后请以 Releases 中的最新资产为准。
+从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.3-beta.1) 下载：
 
-从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases) 下载：
-
-- `DreamEngine-Hub-Setup-0.3.0.exe`
+- `DreamEngine-Hub-Setup-0.3.3.exe`
 - `SHA256SUMS.txt`
 
 安装步骤：

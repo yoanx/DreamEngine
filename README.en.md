@@ -26,13 +26,11 @@
 
 ## Download and install
 
-Current source version: **DreamEngine 0.3.3 (Hub 0.3.3-beta.1 / Panel 0.3.3)**
+Current release: **DreamEngine 0.3.3 / v0.3.3-beta.1**
 
-The latest installer published on GitHub is still **v0.3.0-beta.1**. After 0.3.3 is released, use the newest assets on Releases.
+Download from [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.3-beta.1):
 
-Download from [GitHub Releases](https://github.com/yoanx/DreamEngine/releases):
-
-- `DreamEngine-Hub-Setup-0.3.0.exe`
+- `DreamEngine-Hub-Setup-0.3.3.exe`
 - `SHA256SUMS.txt`
 
 Installation:

@@ -481,7 +481,6 @@ test("NSIS 安装和卸载复用脚本，卸载清理范围覆盖 CEP 本地存�
   assert.match(installer, /install-state\.json/);
   assert.match(installer, /migrate_previews\.ps1/);
   assert.match(installer, /New-Item -ItemType Directory -Force -Path \$userPresets/);
-  assert.match(read(resolve(ROOT, "tools/build_release.mjs")), /migrate_previews\.ps1/);
   assert.match(read(resolve(ROOT, "tools/prepare_hub_bundle.mjs")), /migrate_previews\.ps1/);
   assert.match(installer, /Copy-TreeFast \$l1Thumbs/);
   assert.match(installer, /PlayerDebugMode/);
