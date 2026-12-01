@@ -90,8 +90,8 @@ cep/com.dreamengine.panel/data/preset_plugin_blacklist.json
 # ---- Public repo exclusions ----
 cep/CEP骨架-安装与运行.md
 cep/com.dreamengine.panel/js/main.js
-cep/com.dreamengine.panel/js/t03_cef_probe.js
-cep/com.dreamengine.panel/js/t06_drag_probe.js
+# 探针只放 probes/；panel/js 不保留开发探针
+cep/com.dreamengine.panel/js/t*_probe.js
 cep/com.dreamengine.panel/data/l1-targets.tsv
 dist/L1/build-report.json
 

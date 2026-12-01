@@ -2258,6 +2258,18 @@ function fillSettings(snap) {
     : "未安装（请先跑安装包）";
   setRevealTarget("btnOpenExt", ext.extDir);
 
+  const ae = snap.ae || {};
+  const manualAe = String(ae.manualExe || "");
+  const aeNode = $("setAeExe");
+  if (aeNode) {
+    aeNode.textContent = manualAe
+      ? (ae.manualValid ? manualAe : manualAe + "（文件不存在）")
+      : "自动检测";
+    aeNode.title = manualAe;
+  }
+  const clearAeButton = $("btnClearAeExe");
+  if (clearAeButton) clearAeButton.disabled = !manualAe;
+
   $("setPresets").textContent = snap.paths.presets;
   setRevealTarget("btnOpenBg", snap.paths.backgrounds);
   setRevealTarget("btnOpenProbe", snap.paths.probe);
@@ -2298,6 +2310,51 @@ async function setPanelLanguage(lang) {
     return;
   }
   setStatus(lang === "en" ? "AE 面板语言已改为 English，重启面板后生效" : "AE 面板语言已改为中文，重启面板后生效");
+}
+
+async function chooseAeExe() {
+  if (!hubHas("chooseAeExe")) {
+    setStatus("主进程尚未提供 AE 路径设置接口", true);
+    return;
+  }
+  try {
+    const result = await window.hub.chooseAeExe();
+    if (!result || !result.ok) {
+      if (result && result.reason === "cancelled") {
+        setStatus("已取消选择 AfterFX.exe");
+        return;
+      }
+      const messages = {
+        invalid_ae_exe: "请选择名为 AfterFX.exe 的文件",
+        not_found: "所选文件不存在",
+      };
+      const reason = String((result && result.reason) || "");
+      setStatus("保存 AE 路径失败：" + (messages[reason] || reason || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    setStatus("已使用手动 AE 路径：" + String((result.doc && result.doc.aeExe) || ""));
+  } catch (error) {
+    setStatus("保存 AE 路径失败：" + String((error && error.message) || error), true);
+  }
+}
+
+async function clearAeExe() {
+  if (!hubHas("clearAeExe")) {
+    setStatus("主进程尚未提供 AE 路径设置接口", true);
+    return;
+  }
+  try {
+    const result = await window.hub.clearAeExe();
+    if (!result || !result.ok) {
+      setStatus("恢复自动检测失败：" + ((result && result.reason) || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    setStatus("已恢复自动检测 AE");
+  } catch (error) {
+    setStatus("恢复自动检测失败：" + String((error && error.message) || error), true);
+  }
 }
 
 async function choosePreviewRoot() {
@@ -2541,6 +2598,8 @@ function bind() {
   $("btnOpenBg").addEventListener("click", () => revealSettingPath("btnOpenBg"));
   $("btnOpenProbe").addEventListener("click", () => revealSettingPath("btnOpenProbe"));
   $("btnChoosePreviewRoot").addEventListener("click", choosePreviewRoot);
+  $("btnChooseAeExe").addEventListener("click", chooseAeExe);
+  $("btnClearAeExe").addEventListener("click", clearAeExe);
   $("btnResetPreviewRoot").addEventListener("click", resetPreviewRoot);
   $("btnOpenPreviewRoot").addEventListener("click", () => window.hub.reveal($("setPreviewRoot").textContent));
   $("setPanelLang").addEventListener("change", (event) => {

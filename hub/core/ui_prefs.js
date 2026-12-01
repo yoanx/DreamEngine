@@ -11,7 +11,7 @@ const path = require("node:path");
 const LANGS = ["zh", "en"];
 
 function emptyDoc() {
-  return { version: 1, panelLang: "zh" };
+  return { version: 1, panelLang: "zh", aeExe: "" };
 }
 
 function read(paths) {
@@ -32,6 +32,7 @@ function read(paths) {
   return {
     version: 1,
     panelLang: LANGS.includes(lang) ? lang : "zh",
+    aeExe: String((doc && doc.aeExe) || "").trim(),
   };
 }
 
@@ -50,4 +51,30 @@ function setPanelLang(paths, lang) {
   return { ok: true, doc };
 }
 
-module.exports = { LANGS, read, write, setPanelLang };
+function setAeExe(paths, exe) {
+  const value = String(exe || "").trim();
+  if (!value || !path.isAbsolute(value) || path.basename(value).toLowerCase() !== "afterfx.exe") {
+    return { ok: false, reason: "invalid_ae_exe", doc: read(paths) };
+  }
+  const resolved = path.resolve(value);
+  let stat;
+  try {
+    stat = fs.statSync(resolved);
+  } catch {
+    return { ok: false, reason: "not_found", doc: read(paths) };
+  }
+  if (!stat.isFile()) return { ok: false, reason: "invalid_ae_exe", doc: read(paths) };
+  const doc = read(paths);
+  doc.aeExe = resolved;
+  write(paths, doc);
+  return { ok: true, doc };
+}
+
+function clearAeExe(paths) {
+  const doc = read(paths);
+  doc.aeExe = "";
+  write(paths, doc);
+  return { ok: true, doc };
+}
+
+module.exports = { LANGS, read, write, setPanelLang, setAeExe, clearAeExe };

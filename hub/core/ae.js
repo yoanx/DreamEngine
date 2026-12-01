@@ -132,9 +132,14 @@ function findAfterFX(options = {}) {
   const registered = Array.isArray(options.registered)
     ? options.registered
     : registeredAfterFXPaths();
+  const manual = Array.isArray(options.manual)
+    ? options.manual
+    : options.manual
+      ? [options.manual]
+      : [];
   const found = [];
 
-  for (const exe of registered) addCandidate(found, exe);
+  for (const exe of [...manual, ...registered]) addCandidate(found, exe);
 
   for (const root of roots) {
     const adobe = path.join(root, "Adobe");
@@ -159,10 +164,16 @@ function findAfterFX(options = {}) {
   );
 }
 
-/** 最新可用的 AfterFX.exe 绝对路径，找不到返回 "" */
-function bestAfterFX() {
-  const all = findAfterFX();
-  return all.length ? all[all.length - 1].exe : "";
+/** 最新可用的 AfterFX.exe 绝对路径，找不到返回 ""。手动路径优先。 */
+function bestAfterFX(options = {}) {
+  const all = findAfterFX(options);
+  if (!all.length) return "";
+  const manual = new Set(
+    (Array.isArray(options.manual) ? options.manual : options.manual ? [options.manual] : [])
+      .map((exe) => path.resolve(String(exe || "")).toLowerCase()),
+  );
+  const manualHit = all.find((item) => manual.has(path.resolve(item.exe).toLowerCase()));
+  return (manualHit || all[all.length - 1]).exe;
 }
 
 /**

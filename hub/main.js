@@ -113,7 +113,13 @@ function readCatalogMetaSafe() {
   }
 }
 
+function manualAeExe() {
+  return String(uiPrefs.read(paths).aeExe || "").trim();
+}
+
 function preferredAe() {
+  const manual = manualAeExe();
+  if (manual && fs.existsSync(manual)) return manual;
   const meta = readCatalogMetaSafe();
   const exe = String(meta.aeExe || "");
   if (exe && fs.existsSync(exe)) return exe;
@@ -132,7 +138,8 @@ async function fetchGithubReleases() {
 }
 
 function snapshot() {
-  const versions = findAfterFX();
+  const manualExe = manualAeExe();
+  const versions = findAfterFX({ manual: manualExe ? [manualExe] : [] });
   const previewRoot = previewPaths.currentRoot(paths);
   try { fs.mkdirSync(previewRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
   const previewSize = previewPaths.storageInfo(paths);
@@ -140,7 +147,9 @@ function snapshot() {
     ae: {
       running: isAERunning(),
       installed: versions.map((v) => ({ name: v.name, version: v.version, exe: v.exe })),
-      exe: bestAfterFX(),
+      exe: preferredAe(),
+      manualExe,
+      manualValid: !!manualExe && fs.existsSync(manualExe),
     },
     catalogMeta: readCatalogMetaSafe(),
     ext: install.status(paths),
@@ -305,6 +314,19 @@ function createWindow() {
 
 function registerIpc() {
   ipcMain.handle("hub:snapshot", () => snapshot());
+  ipcMain.handle("ae:choose", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "选择 AfterFX.exe",
+      buttonLabel: "使用此程序",
+      properties: ["openFile"],
+      filters: [{ name: "After Effects", extensions: ["exe"] }],
+    });
+    if (result.canceled || !result.filePaths[0]) {
+      return { ok: false, reason: "cancelled" };
+    }
+    return uiPrefs.setAeExe(paths, result.filePaths[0]);
+  });
+  ipcMain.handle("ae:clear", () => uiPrefs.clearAeExe(paths));
   ipcMain.handle("app:version", () => ({
     version: app.getVersion(),
     releaseVersion: packageInfo.releaseVersion || app.getVersion(),
@@ -334,7 +356,7 @@ function registerIpc() {
   // 扫描所选 AE 的安装 Presets + User Presets，只写外部索引，不复制文件
   ipcMain.handle("presets:sync", (_event, options) => {
     const opts = options || {};
-    const aeExe = String(opts.ae || "").trim() || bestAfterFX();
+    const aeExe = String(opts.ae || "").trim() || preferredAe();
     if (!aeExe) return { ok: false, reason: "no_ae" };
     const result = presetSources.scanAePresets(paths, {
       aeExe,
@@ -926,7 +948,7 @@ function registerIpc() {
     if (busy) return { ok: false, reason: busy.reason };
     const matchName = validMatchName(options && options.matchName);
     if (!matchName) return { ok: false, reason: "bad_match_name" };
-    const ae = (options && options.ae) || bestAfterFX();
+    const ae = (options && options.ae) || preferredAe();
     return withManualAe("manual dump", options && options.aeGuard, () =>
       manualRunner.run({ matchName, mode: "fastdump", ae }),
     );
@@ -937,7 +959,7 @@ function registerIpc() {
     if (busy) return { ok: false, reason: busy.reason };
     const matchName = validMatchName(options && options.matchName);
     if (!matchName) return { ok: false, reason: "bad_match_name" };
-    const ae = (options && options.ae) || bestAfterFX();
+    const ae = (options && options.ae) || preferredAe();
     return withManualAe("manual baseline", options && options.aeGuard, () =>
       runManualBaseline(matchName, ae),
     );
@@ -965,7 +987,7 @@ function registerIpc() {
       .map((row) => ({ ...row, verified: null }));
     if (candidate.length === 0) return { ok: false, reason: "no_params" };
 
-    const ae = (options && options.ae) || bestAfterFX();
+    const ae = (options && options.ae) || preferredAe();
     return withManualAe("manual verify", options && options.aeGuard, async () => {
       let baselineFile = baselinePath;
       if (!baselineFile || !fs.existsSync(baselineFile)) {

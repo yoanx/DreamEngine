@@ -143,6 +143,14 @@ test("安装器资源包含面板、字体、L1、离线渲染工具和安装脚
   assert.ok(existsSync(resolve(release, "installer/uninstall_dreamengine.ps1")));
 });
 
+test("面板源码和安装包不包含开发探针", () => {
+  const panelJs = resolve(ROOT, "cep/com.dreamengine.panel/js");
+  const releaseJs = resolve(HUB, "build/release/panel/extension/js");
+  const isProbe = (name) => /^t\d+_.*probe\.js$/i.test(name);
+  assert.deepEqual(readdirSync(panelJs).filter(isProbe), []);
+  assert.deepEqual(readdirSync(releaseJs).filter(isProbe), []);
+});
+
 test("干净资源不夹带开发机的运行时预览和索引", () => {
   const data = resolve(HUB, "build/release/panel/extension/data");
   assert.equal(existsSync(resolve(data, "thumbs")), false);
