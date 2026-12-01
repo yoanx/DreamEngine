@@ -140,20 +140,10 @@
               <rect class="curve-view-icon-square" x="4.5" y="4.5" width="11" height="11" rx="1"/>
             </svg>
           </button>
-          <!-- 值 / 速 / 路 收进右上角的小方块。
-               曲线模板只有「值」可编辑；速与路是上次应用读到的属性的只读检查。 -->
           <div class="mode-box" id="curveModeBox">
-            <button class="mode-box-btn" id="curveModeBtn" type="button"
-                    aria-haspopup="true" aria-expanded="false" title="图表：值 / 速度 / 路径"
-                    data-i18n="curve.modeValue" data-i18n-title="curve.modeTitle">值</button>
-            <div class="mode-menu" id="curveModeMenu" hidden>
-              <button class="mode-item active" id="curveModeValue" type="button" title="值曲线（可编辑）"
-                      data-i18n="curve.modeValue" data-i18n-title="curve.modeValueTitle">值</button>
-              <button class="mode-item" id="curveModeSpeed" type="button" title="速度曲线（只读）"
-                      data-i18n="curve.modeSpeed" data-i18n-title="curve.modeSpeedTitle">速</button>
-              <button class="mode-item" id="curveModePath" type="button" title="空间路径（只读）"
-                      data-i18n="curve.modePath" data-i18n-title="curve.modePathTitle">路</button>
-            </div>
+            <span class="mode-box-btn" id="curveModeValue" role="status"
+                  title="值曲线（可编辑）" data-i18n-title="curve.valueTitle"
+                  data-i18n="curve.value">值</span>
           </div>
         </div>
 
@@ -345,6 +335,8 @@
       <div class="grid materials-grid" id="materialGrid"></div>
       <div class="empty-state" id="materialEmpty" hidden>
         <strong id="materialEmptyText" data-i18n="materials.empty">当前分类没有素材</strong>
+        <button class="action-button material-root-button" id="btnMaterialChooseRootEmpty" type="button"
+                data-i18n="materials.chooseRoot" hidden>选择素材根目录</button>
       </div>
     </main>
   </section>

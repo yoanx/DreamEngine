@@ -109,13 +109,8 @@ var AEV_I18N = {
 
   /* ---------- 曲线视图 ---------- */
   "curve.aria": ["曲线编辑", "Curve editor"],
-  "curve.modeTitle": ["图表：值 / 速度 / 路径", "Graph: value / speed / path"],
-  "curve.modeValue": ["值", "V"],
-  "curve.modeValueTitle": ["值曲线（可编辑）", "Value curve (editable)"],
-  "curve.modeSpeed": ["速", "S"],
-  "curve.modeSpeedTitle": ["速度曲线（只读）", "Speed curve (read-only)"],
-  "curve.modePath": ["路", "P"],
-  "curve.modePathTitle": ["空间路径（只读）", "Spatial path (read-only)"],
+  "curve.value": ["值", "V"],
+  "curve.valueTitle": ["值曲线（可编辑）", "Value curve (editable)"],
   "curve.toolbarAria": ["曲线工具", "Curve tools"],
   "curve.modeTwo": ["两点", "Two"],
   "curve.modeTwoTitle": ["两点模式：拖两端把手", "Two-point mode: drag the two handles"],

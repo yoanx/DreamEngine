@@ -80,14 +80,19 @@ var AEV_Library = (function () {
     button.appendChild(svg);
   }
 
-  function favoriteButton(kind, id, onChange) {
+  function syncFavoriteButton(button, kind, id) {
     var active = isFavorite(kind, id);
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "favorite-toggle" + (active ? " active" : "");
+    button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", active ? "true" : "false");
     button.setAttribute("aria-label", L(active ? "favorites.remove" : "favorites.add"));
     button.title = L(active ? "favorites.remove" : "favorites.add");
+  }
+
+  function favoriteButton(kind, id, onChange) {
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "favorite-toggle";
+    syncFavoriteButton(button, kind, id);
     appendStarIcon(button);
     button.addEventListener("click", function (event) {
       event.stopPropagation();
@@ -95,8 +100,15 @@ var AEV_Library = (function () {
         engine(
           "AEV_PresetCategories.toggleFavoriteJson(" + JSON.stringify(id) + ")",
           function (result) {
-            updatePresetOrganizer(parseEngineResult(result));
-            if (onChange) onChange();
+            var data = parseEngineResult(result);
+            if (!data || data.status === "error") return;
+            updatePresetOrganizer(data);
+            syncFavoriteButton(button, kind, id);
+            if (state.presetFavoritesOnly && !isFavorite("presets", id)) {
+              if (onChange) onChange();
+              return;
+            }
+            renderPresetSidebar(lastPresetBase);
           }
         );
         return;

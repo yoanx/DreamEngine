@@ -569,6 +569,29 @@ test("窄列预设名称允许两行，不靠省略号吞字", () => {
   assert.match(css, /\.curve-save-open\s*\{/);
 });
 
+test("曲线页只保留值曲线", () => {
+  const html = read("cep/com.dreamengine.panel/index.html");
+  const code = codeOf(read("cep/com.dreamengine.panel/js/curve.js"));
+  const i18n = read("cep/com.dreamengine.panel/js/i18n.js");
+  const css = read("cep/com.dreamengine.panel/css/style.css");
+  assert.doesNotMatch(html, /curveModeSpeed|curveModePath|curveModeMenu/);
+  assert.match(html, /id="curveModeBox"/);
+  assert.match(html, /id="curveModeValue"/);
+  assert.doesNotMatch(code, /function setMode\(|function renderMode\(|function drawInspect\(/);
+  assert.doesNotMatch(i18n, /curve\.modeSpeed|curve\.modePath|curve\.modeTitle/);
+  assert.match(css, /\.mode-box\s*\{/);
+  assert.doesNotMatch(css, /\.mode-menu|\.mode-item/);
+  const stageStart = html.indexOf('<div class="curve-stage"');
+  const actionAt = html.indexOf("<!-- 操作栏", stageStart);
+  assert.ok(stageStart >= 0 && actionAt > stageStart, "找不到曲线画布与操作栏边界");
+  const stageHtml = html.slice(stageStart, actionAt);
+  assert.equal(
+    (stageHtml.match(/<div\b/g) || []).length,
+    (stageHtml.match(/<\/div>/g) || []).length,
+    "曲线画布容器未闭合，操作栏/工具栏会被裁进画布",
+  );
+});
+
 test("curve buttons share the material category interaction", () => {
   const css = read("cep/com.dreamengine.panel/css/style.css");
   const marker = "/* Curve page buttons: same interaction as material categories. */";
@@ -577,8 +600,6 @@ test("curve buttons share the material category interaction", () => {
 
   const rules = css.slice(start, css.indexOf("@media (max-width: 620px)", start));
   for (const selector of [
-    ".mode-box-btn",
-    ".mode-item",
     ".curve-action-btn",
     ".curve-tool-button",
     ".curve-toolbar-arrow",
@@ -589,7 +610,6 @@ test("curve buttons share the material category interaction", () => {
   }
   for (const selected of [
     ".curve-tool-button.active",
-    ".mode-item.active",
     ".preset-chip.active"
   ]) {
     assert.ok(rules.includes(".curve-view " + selected), "selected feedback missing " + selected);

@@ -1455,6 +1455,26 @@ main {
   text-align: center;
 }
 
+/* 素材根目录未选择：空状态占满内容区，把唯一入口放在视觉中心。 */
+.material-root-empty {
+  flex: 1 1 auto;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+}
+
+.material-root-empty[hidden] {
+  display: none;
+}
+
+.material-root-button {
+  min-width: 140px;
+}
+
 .empty-state strong {
   display: block;
   color: var(--text);
@@ -2386,6 +2406,28 @@ main {
 }
 
 /* 曲线画布比例：填充 / 正方形。按钮只改绘图区，不改变编辑栏布局。 */
+.mode-box {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 3;
+}
+
+.mode-box-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 22px;
+  border: 1px solid #111a4d;
+  border-radius: 6px;
+  background: #111a4d;
+  color: #fff;
+  font-size: 11px;
+  line-height: 1;
+  user-select: none;
+}
+
 .curve-view-toggle {
   position: absolute;
   top: 6px;
@@ -2754,77 +2796,6 @@ main {
   color: var(--danger);
 }
 
-/* 值 / 速 / 路：收进画布右上角，浮在方块外面，不占布局 */
-.mode-box {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  z-index: 3;
-}
-
-.mode-box-btn {
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  opacity: 0.85;
-}
-
-.mode-box-btn:hover {
-  border-color: var(--border-strong);
-  color: var(--text);
-  opacity: 1;
-}
-
-.mode-menu {
-  position: absolute;
-  top: 25px;
-  right: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface-2);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-}
-
-.mode-menu[hidden] {
-  display: none;
-}
-
-.mode-item {
-  width: 30px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.mode-item:hover {
-  color: var(--text);
-}
-
-.mode-item.active {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.mode-item:disabled {
-  color: #3d454a;
-  cursor: default;
-}
 
 /* 并发冲突：覆盖 / 放弃。AE 没有属性变化事件，
    这是唯一能阻止「静默覆盖用户在时间轴上的修改」的关口。 */
@@ -2900,9 +2871,7 @@ main {
 }
 
 /* Curve page buttons: same interaction as material categories. */
-.curve-view .mode-box-btn,
 .curve-view .curve-view-toggle,
-.curve-view .mode-item,
 .curve-view .curve-action-btn,
 .curve-view .curve-tool-button,
 .curve-view .curve-toolbar-arrow,
@@ -2916,9 +2885,7 @@ main {
     transform 0.3s ease-out;
 }
 
-.curve-view .mode-box-btn:hover:not(:disabled),
 .curve-view .curve-view-toggle:hover:not(:disabled),
-.curve-view .mode-item:hover:not(:disabled),
 .curve-view .curve-action-btn:hover:not(:disabled),
 .curve-view .curve-tool-button:hover:not(:disabled),
 .curve-view .curve-toolbar-arrow:hover:not(:disabled),
@@ -2931,9 +2898,7 @@ main {
   transform: translate(1px, -1px);
 }
 
-.curve-view .mode-box-btn:active:not(:disabled),
 .curve-view .curve-view-toggle:active:not(:disabled),
-.curve-view .mode-item:active:not(:disabled),
 .curve-view .curve-action-btn:active:not(:disabled),
 .curve-view .curve-tool-button:active:not(:disabled),
 .curve-view .curve-toolbar-arrow:active:not(:disabled),
@@ -2947,9 +2912,7 @@ main {
 
 .curve-view .curve-tool-button.active:not(:disabled),
 .curve-view .curve-view-toggle[aria-pressed="true"],
-.curve-view .mode-item.active:not(:disabled),
-.curve-view .preset-chip.active,
-.curve-view .mode-box-btn[aria-expanded="true"] {
+.curve-view .preset-chip.active {
   background: #111a4d;
   border-color: #111a4d;
   color: #fff;
@@ -2971,7 +2934,6 @@ main {
 .curve-view .curve-tool-button:disabled,
 .curve-view .curve-toolbar-arrow:disabled,
 .curve-view .curve-action-btn:disabled,
-.curve-view .mode-item:disabled,
 .curve-view .action-button:disabled {
   transform: none;
 }
@@ -3138,7 +3100,6 @@ main {
 .no-flex-gap .curve-view > * + * { margin-top: 6px; }
 .no-flex-gap .curve-editor-pane > * + * { margin-top: 6px; }
 .no-flex-gap .preset-chip > * + * { margin-top: 1px; }
-.no-flex-gap .mode-menu > * + * { margin-top: 2px; }
 
 /* ---- EXCEPTIONS：auto 边距必须还原 ----
  * 上面 .topbar > * + * 会把 margin-left 一律写成 20px，

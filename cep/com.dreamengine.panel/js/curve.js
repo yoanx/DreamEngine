@@ -102,8 +102,6 @@ var AEV_CurveUI = (function () {
   var AEV_CurveGraph = null;
 
   var st = {
-    /* 当前视图：value = 单位方块（可编辑）；speed / path = 上次应用的只读检查 */
-    mode: "value",
     /* 编辑模式：two = 老的「一条模板曲线」；multi = 多点图（XLFlow 特征）。
        两者共用同一块画布，两点模式仍然完全走 st.curve，多重模式才用 st.graph。 */
     graphMode: "two",
@@ -118,11 +116,10 @@ var AEV_CurveUI = (function () {
     drag: null,
     hoverHandle: null,
     map: null,
-    /* 上次「应用」读到的快照：速/路图与灰色参考都用它 */
+    /* 上次「应用」读到的快照：值图灰色参考用它 */
     snap: null,
     snapIndex: 0,
     busy: false,
-    modeMenuOpen: false,
     pendingText: "",
     pendingSegs: 0,
     msg: "",
@@ -544,19 +541,12 @@ var AEV_CurveUI = (function () {
     var ctx = v.ctx;
     ctx.clearRect(0, 0, v.w, v.h);
 
-    if (st.mode === "value") {
-      var rect = unitSquare(v.w, v.h);
-      /* 拖拽中用按下那一刻的取景，松手后才重新按内容适配 */
-      var win = st.drag && st.drag.win ? st.drag.win : valueWindow();
-      st.map = makeMap(rect, win.lo, win.hi);
-      if (st.graphMode === "multi") drawGraphMode(ctx, rect, v.w, v.h);
-      else drawTemplate(ctx, rect);
-      updateReadout();
-      return;
-    }
-
-    st.map = null;
-    drawInspect(ctx, v.w, v.h);
+    var rect = unitSquare(v.w, v.h);
+    /* 拖拽中用按下那一刻的取景，松手后才重新按内容适配 */
+    var win = st.drag && st.drag.win ? st.drag.win : valueWindow();
+    st.map = makeMap(rect, win.lo, win.hi);
+    if (st.graphMode === "multi") drawGraphMode(ctx, rect, v.w, v.h);
+    else drawTemplate(ctx, rect);
     updateReadout();
   }
 
@@ -800,149 +790,6 @@ var AEV_CurveUI = (function () {
     ctx.stroke();
   }
 
-  /* ---------- 速 / 路（只读检查视图） ---------- */
-
-  function activeSnapProp() {
-    if (!st.snap || !st.snap.props || !st.snap.props.length) return null;
-    var i = st.snapIndex;
-    if (i < 0 || i >= st.snap.props.length) i = 0;
-    return st.snap.props[i];
-  }
-
-  function drawInspect(ctx, w, h) {
-    var prop = activeSnapProp();
-    if (!prop) {
-      drawEmpty(ctx, w, h, t("应用一次后这里能看实际曲线",
-        "Apply once to inspect the real curve"));
-      return;
-    }
-    if (st.mode === "path" && !(prop.spatial && prop.dims >= 2)) {
-      drawEmpty(ctx, w, h, t("这条属性没有空间路径", "This property has no spatial path"));
-      return;
-    }
-
-    var keys = prop.keys || [];
-    if (keys.length < 2) {
-      drawEmpty(ctx, w, h, t("关键帧不足两把", "Fewer than two keyframes"));
-      return;
-    }
-
-    var rect = plotRect(w, h);
-    var range = inspectRange(keys, prop);
-    var map = {
-      X: function (time) { return rect.x + ((time - range.t0) / (range.t1 - range.t0)) * rect.w; },
-      Y: function (value) { return rect.y + (1 - (value - range.lo) / (range.hi - range.lo)) * rect.h; }
-    };
-
-    drawInspectGrid(ctx, rect, range);
-
-    var steps = 80;
-    var t0 = keys[0].t;
-    var t1 = keys[keys.length - 1].t;
-    ctx.beginPath();
-    for (var i = 0; i <= steps; i++) {
-      var time = t0 + ((t1 - t0) * i) / steps;
-      var seg = segAtTime(keys, time);
-      if (!seg) continue;
-      var px, py;
-      if (st.mode === "path") {
-        var prog = M.progress(seg, time);
-        var u = M.uAtProgress ? M.uAtProgress(seg, prog) : prog;
-        var pt = M.pathPoint(seg, u);
-        px = map.X(pt[0]);
-        py = map.Y(pt[1]);
-      } else {
-        px = map.X(time);
-        py = map.Y(M.speedAt(seg, 0, time));
-      }
-      if (i === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.strokeStyle = "#cfe3e5";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    for (var k = 0; k < keys.length; k++) {
-      var kx = map.X(keys[k].t);
-      var kd = st.mode === "path" ? 1 : 0;
-      var ky = map.Y(Number((keys[k].v || [])[kd] || 0));
-      ctx.beginPath();
-      ctx.rect(kx - 3, ky - 3, 6, 6);
-      ctx.fillStyle = "#101214";
-      ctx.fill();
-      ctx.strokeStyle = "#86aeb2";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    }
-
-    ctx.font = "10px 'DreamEngine Sans', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillStyle = "#5c646b";
-    ctx.textAlign = "left";
-    ctx.fillText(prop.name + t("（只读）", " (read-only)"), rect.x, rect.y - 4);
-    if (st.snap.props.length > 1) {
-      ctx.textAlign = "right";
-      ctx.fillText((st.snapIndex + 1) + " / " + st.snap.props.length, rect.x + rect.w, rect.y - 4);
-      ctx.textAlign = "left";
-    }
-  }
-
-  function segAtTime(keys, time) {
-    for (var i = 0; i + 1 < keys.length; i++) {
-      if (time >= keys[i].t - 1e-9 && time <= keys[i + 1].t + 1e-9) {
-        return M.segmentOf(keys, i);
-      }
-    }
-    return M.segmentOf(keys, keys.length - 2);
-  }
-
-  function inspectRange(keys, prop) {
-    var t0 = keys[0].t;
-    var t1 = keys[keys.length - 1].t;
-    if (t1 - t0 < 1e-6) t1 = t0 + 1;
-    var lo = Infinity;
-    var hi = -Infinity;
-    var dims = prop.dims || 1;
-    for (var i = 0; i < keys.length; i++) {
-      for (var d = 0; d < dims; d++) {
-        var v = Number((keys[i].v || [])[d] || 0);
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
-    }
-    if (!isFinite(lo) || !isFinite(hi)) { lo = 0; hi = 1; }
-    if (hi - lo < 1e-6) hi = lo + 1;
-    var pad = (hi - lo) * 0.12;
-    return { t0: t0, t1: t1, lo: lo - pad, hi: hi + pad };
-  }
-
-  function drawInspectGrid(ctx, rect, range) {
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
-    ctx.lineWidth = 1;
-    for (var i = 0; i <= 4; i++) {
-      var gy = Math.round(rect.y + (rect.h * i) / 4) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(rect.x, gy);
-      ctx.lineTo(rect.x + rect.w, gy);
-      ctx.stroke();
-    }
-    ctx.font = "10px 'DreamEngine Sans', 'Microsoft YaHei UI', sans-serif";
-    ctx.fillStyle = "#5c646b";
-    ctx.textAlign = "right";
-    for (var j = 0; j <= 4; j++) {
-      var value = range.hi - ((range.hi - range.lo) * j) / 4;
-      ctx.fillText(fmt(value, range.hi - range.lo), rect.x - 6, rect.y + (rect.h * j) / 4 + 3);
-    }
-    ctx.textAlign = "left";
-  }
-
-  function drawEmpty(ctx, w, h, text) {
-    ctx.fillStyle = "#5c646b";
-    ctx.font = "12px 'DreamEngine Sans', 'Microsoft YaHei UI', sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(text, w / 2, h / 2);
-    ctx.textAlign = "left";
-  }
-
   /* ============================================================
    * 五、交互：只改本地模板，绝不在这里过桥
    * ============================================================ */
@@ -952,9 +799,9 @@ var AEV_CurveUI = (function () {
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
-  /** 命中把手。只有值图有把手：速/路是只读检查，不给操作点。 */
+  /** 命中值图把手。 */
   function handleAt(px, py) {
-    if (st.mode !== "value" || !st.map) return null;
+    if (!st.map) return null;
     var rect = st.map.rect;
     /* 方块外一点点就不判命中：过冲的把手会跑到框外，
        但没有理由在远离方块的地方抓它 */
@@ -1016,9 +863,9 @@ var AEV_CurveUI = (function () {
     updateHint();
   }
 
-  /** 双击加点：只在多点模式、值图、非忙碌时生效。 */
+  /** 双击加点：只在多点模式、非忙碌时生效。 */
   function onDoubleClick(event) {
-    if (st.mode !== "value" || st.graphMode !== "multi") return;
+    if (st.graphMode !== "multi") return;
     if (st.busy || !AEV_CurveGraph || !st.map) return;
     var pt = localPoint(event);
     var t = st.map.T(pt.x);
@@ -1220,10 +1067,6 @@ var AEV_CurveUI = (function () {
       return;
     }
     if (el.conflict && !el.conflict.hidden) hideConflict();
-    if (st.modeMenuOpen) {
-      st.modeMenuOpen = false;
-      renderMode();
-    }
   }
 
   /* ============================================================
@@ -1571,8 +1414,7 @@ var AEV_CurveUI = (function () {
       var data = deps.parse ? deps.parse(text) : null;
       if (data && data.status === "ok") st.snap = data;
       /* 快照换了，「路」能不能用也跟着变 —— 不刷新的话菜单还停在旧状态 */
-      renderMode();
-      draw();
+        draw();
     });
   }
 
@@ -1889,10 +1731,6 @@ var AEV_CurveUI = (function () {
 
   function updateReadout() {
     if (!el.readout) return;
-    if (st.mode !== "value") {
-      el.readout.textContent = t("只读检查视图", "read-only");
-      return;
-    }
     if (st.graphMode === "multi") {
       var count = st.graph ? st.graph.nodes.length : 0;
       el.readout.textContent = t(count + " 点", count + " nodes") +
@@ -1912,10 +1750,6 @@ var AEV_CurveUI = (function () {
       setMessage(text, false);
       return;
     }
-    if (st.mode !== "value") {
-      setMessage(t("只读：改曲线请切回「值」", "Read-only — switch back to Value to edit"), false);
-      return;
-    }
     if (st.graphMode === "multi") {
       setMessage(t("双击加点；拖节点或把手调整；Delete / Backspace 删点，Esc 取消",
         "Double-click to add; drag nodes or handles; Delete or Backspace removes, Esc cancels"), false);
@@ -1923,44 +1757,6 @@ var AEV_CurveUI = (function () {
     }
     setMessage(t("拖两端把手调曲线，或选一个预设，然后按「应用」",
       "Drag a handle or pick a preset, then Apply"), false);
-  }
-
-  function renderMode() {
-    if (!el.modeMenu) return;
-    /* 换了属性（或换了个合成）之后「路」可能不再可用：
-       停在一个画不出来的模式上比自动退回值图更糟 */
-    if (st.mode === "path") {
-      var cur = activeSnapProp();
-      if (!(cur && cur.spatial && cur.dims >= 2)) st.mode = "value";
-    }
-    el.modeMenu.hidden = !st.modeMenuOpen;
-    if (el.modeBtn) {
-      el.modeBtn.setAttribute("aria-expanded", st.modeMenuOpen ? "true" : "false");
-      el.modeBtn.textContent = st.mode === "value"
-        ? t("值", "V")
-        : (st.mode === "speed" ? t("速", "S") : t("路", "P"));
-    }
-    var items = [[el.modeValue, "value"], [el.modeSpeed, "speed"], [el.modePath, "path"]];
-    for (var i = 0; i < items.length; i++) {
-      var node = items[i][0];
-      if (!node) continue;
-      node.className = "mode-item" + (st.mode === items[i][1] ? " active" : "");
-    }
-    if (el.modePath) {
-      var prop = activeSnapProp();
-      el.modePath.disabled = !(prop && prop.spatial && prop.dims >= 2);
-    }
-  }
-
-  function setMode(mode) {
-    st.mode = mode;
-    st.modeMenuOpen = false;
-    renderMode();
-    draw();
-    setMessage(st.mode === "value"
-      ? t("拖两端把手调曲线，或点下面的预设，然后按「应用」",
-        "Drag a handle or pick a preset, then Apply")
-      : t("只读：改曲线请切回「值」", "Read-only — switch back to Value to edit"), false);
   }
 
   /* ============================================================
@@ -2047,11 +1843,6 @@ var AEV_CurveUI = (function () {
     el.apply = byId("curveApply");
     el.saveOpen = byId("curvePresetSaveOpen");
     el.presets = byId("curvePresets");
-    el.modeBtn = byId("curveModeBtn");
-    el.modeMenu = byId("curveModeMenu");
-    el.modeValue = byId("curveModeValue");
-    el.modeSpeed = byId("curveModeSpeed");
-    el.modePath = byId("curveModePath");
     el.conflict = byId("curveConflict");
     el.conflictText = byId("curveConflictText");
     el.saveDialog = byId("curvePresetSaveDialog");
@@ -2071,29 +1862,6 @@ var AEV_CurveUI = (function () {
     if (el.apply) el.apply.addEventListener("click", apply);
     if (el.saveOpen) el.saveOpen.addEventListener("click", openSavePreset);
     if (el.viewToggle) el.viewToggle.addEventListener("click", toggleViewMode);
-
-    if (el.modeBtn) {
-      el.modeBtn.addEventListener("click", function (event) {
-        event.stopPropagation();
-        st.modeMenuOpen = !st.modeMenuOpen;
-        renderMode();
-      });
-    }
-    if (el.modeValue) el.modeValue.addEventListener("click", function () { setMode("value"); });
-    if (el.modeSpeed) el.modeSpeed.addEventListener("click", function () { setMode("speed"); });
-    if (el.modePath) {
-      el.modePath.addEventListener("click", function () {
-        var prop = activeSnapProp();
-        if (prop && prop.spatial && prop.dims >= 2) setMode("path");
-      });
-    }
-    document.addEventListener("mousedown", function (event) {
-      if (!st.modeMenuOpen) return;
-      if (el.modeMenu && el.modeMenu.contains(event.target)) return;
-      if (el.modeBtn && el.modeBtn.contains(event.target)) return;
-      st.modeMenuOpen = false;
-      renderMode();
-    });
 
     if (el.canvas) el.canvas.addEventListener("mousedown", onMouseDown);
     if (el.canvas) el.canvas.addEventListener("dblclick", onDoubleClick);
@@ -2173,7 +1941,6 @@ var AEV_CurveUI = (function () {
     if (el.deleteCancel) el.deleteCancel.addEventListener("click", closeDeletePreset);
 
     renderPresets();
-    renderMode();
     renderViewToggle();
     draw();
     updateHint();
@@ -2226,7 +1993,6 @@ var AEV_CurveUI = (function () {
     if (el.presets) el.presets.textContent = "";
     renderPresets();
     setBusy(st.busy);
-    renderMode();
     renderViewToggle();
     st.msg = "";
     st.msgError = false;
@@ -2238,12 +2004,12 @@ var AEV_CurveUI = (function () {
   function snapshot() {
     var handle = null;
     var handleIn = null;
-    if (st.mode === "value" && st.map) {
+    if (st.map) {
       handle = { x: st.map.X(st.curve.x1), y: st.map.Y(st.curve.y1) };
       handleIn = { x: st.map.X(st.curve.x2), y: st.map.Y(st.curve.y2) };
     }
     return {
-      mode: st.mode,
+      mode: "value",
       view: st.view,
       graphMode: st.graphMode,
       graph: (st.graph && AEV_CurveGraph) ? AEV_CurveGraph.clone(st.graph) : null,

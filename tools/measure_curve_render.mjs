@@ -315,20 +315,6 @@ function run() {
             ? window.__SIM.writes[window.__SIM.writes.length - 1].text : "";
           R.conflictHiddenAfter = document.getElementById("curveConflict").hidden;
 
-          /* 5) 速/路：应用后才有数据可用 */
-          var pathBtn = document.getElementById("curveModePath");
-          R.pathEnabledAfterApply = !pathBtn.disabled;
-          document.getElementById("curveModeSpeed").click();
-          R.modeAfterSpeed = AEV_CurveUI.snapshot().mode;
-          R.paintedSpeed = paintedPixels();
-
-          pathBtn.click();
-          R.modeAfterPath = AEV_CurveUI.snapshot().mode;
-          R.paintedPath = paintedPixels();
-
-          document.getElementById("curveModeValue").click();
-          R.modeBackToValue = AEV_CurveUI.snapshot().mode;
-          R.paintedBack = paintedPixels();
 
           /* 6) 写回被 AE 抛异常：必须把原始 detail 与属性名一起显示出来，
                 只报一个 write_failed 等于没说 */
@@ -570,15 +556,6 @@ check("点「覆盖」重发时带 force 且去掉 expect 行", () => {
   assert.equal(data.conflictHiddenAfter, true, "覆盖后对话框没关");
 });
 
-check("速 / 路是只读检查：应用后可用，切回值图能编辑", () => {
-  assert.equal(data.pathEnabledAfterApply, true, "空间属性应用后路径图应可用");
-  assert.equal(data.modeAfterSpeed, "speed", "没切到速度图");
-  assert.ok(data.paintedSpeed > 300, "速度图没画出来：" + data.paintedSpeed);
-  assert.equal(data.modeAfterPath, "path", "没切到路径图");
-  assert.ok(data.paintedPath > 300, "路径图没画出来：" + data.paintedPath);
-  assert.equal(data.modeBackToValue, "value", "没切回值图");
-  assert.ok(data.paintedBack > 300, "切回值图后没画出来：" + data.paintedBack);
-});
 
 check("写回抛异常时，detail 与属性名都要显示出来", () => {
   const msg = String(data.failMsg || "");

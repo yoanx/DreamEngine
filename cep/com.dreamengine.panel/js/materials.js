@@ -416,13 +416,20 @@ var AEV_MaterialsUI = (function () {
     }
     var total = (searching ? 0 : tree.folders.length) + items.length;
     grid.hidden = total === 0 && !hasParent;
+    var noRoot = !normPath(state.root);
     if (empty) {
       empty.hidden = total !== 0;
+      if (noRoot) empty.classList.add("material-root-empty");
+      else empty.classList.remove("material-root-empty");
+      var rootButton = byId("btnMaterialChooseRootEmpty");
+      if (rootButton) rootButton.hidden = !noRoot;
       if (total === 0) {
         var strong = byId("materialEmptyText") || empty.querySelector("strong");
         var folderIsEmpty = !searching &&
           tree.folders.length === 0 && tree.direct.length === 0;
-        var key = folderIsEmpty ? "materials.emptyFolder" : "materials.empty";
+        var key = noRoot
+          ? "materials.noRoot"
+          : (folderIsEmpty ? "materials.emptyFolder" : "materials.empty");
         if (strong) {
           strong.setAttribute("data-i18n", key);
           strong.textContent = L(key);
@@ -906,8 +913,10 @@ var AEV_MaterialsUI = (function () {
 
   function bind() {
     var changeRoot = byId("btnMaterialChangeRoot");
+    var chooseRootEmpty = byId("btnMaterialChooseRootEmpty");
     var refreshButton = byId("btnMaterialRefresh");
     if (changeRoot) changeRoot.addEventListener("click", pickRoot);
+    if (chooseRootEmpty) chooseRootEmpty.addEventListener("click", pickRoot);
     if (refreshButton) refreshButton.addEventListener("click", refresh);
   }
 
