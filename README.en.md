@@ -47,7 +47,7 @@ The installer is unsigned, so Windows SmartScreen may show an "Unknown publisher
 | Page | Action |
 | --- | --- |
 | Effects | Search or filter; double-click to add an effect to the selected layer; hover to play animated previews |
-| Presets | Click a card to apply an `.ffx` preset; filter by category and favorites |
+| Presets | Double-click or click the bottom-right `+` to apply an `.ffx` preset; filter by category and favorites |
 | Curves | Edit in two-point or multi-point mode; read, reverse, swap, freeze, apply, and save presets |
 | Media | Pick a root folder, then browse into subfolders; click a breadcrumb segment to go back; click to preview, double-click to import at the current composition time |
 
@@ -131,7 +131,7 @@ Preset categories and preset favorites are shared between the panel and Hub.
 - Browse imported presets and their previews.
 - User presets are shown as expandable folder trees, and folder counts include subfolders.
 - The preset library stays in sync with Hub: it recursively shows the user library and merges AE installed/User Presets indexed by Hub. External presets are grouped by AE source folder, stay read-only, and are not copied.
-- Click to apply a preset; long-press to delete a preset inside the library.
+- Double-click or click the bottom-right `+` to apply a preset; long-press to delete a preset inside the library.
 - Categories and favorites are shared bidirectionally with Hub.
 - Animated presets play on hover; static presets show an orange dot.
 

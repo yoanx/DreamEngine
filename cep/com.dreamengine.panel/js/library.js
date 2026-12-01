@@ -35,6 +35,8 @@ var AEV_Library = (function () {
     presetEditingId: "",
     presetHoldTimer: null,
     presetHoldTriggeredPath: "",
+    presetClickPath: "",
+    presetClickAt: 0,
     deletePresetPath: "",
     deletePresetName: "",
     // 左侧栏选中的分类键（空 = 全部）
@@ -982,6 +984,22 @@ var AEV_Library = (function () {
     Bridge.runEngine(state.extensionPath, expr, callback);
   }
 
+  /** 扩展路径可能在面板刚启动或引擎异常后为空；操作时重取一次，不能静默吞掉点击。 */
+  function ensureExtensionPath(callback) {
+    if (state.extensionPath) {
+      callback(null, state.extensionPath);
+      return;
+    }
+    Bridge.getExtensionPath(function (extensionPath) {
+      if (!extensionPath) {
+        callback(new Error(L("msg.noExtDir")));
+        return;
+      }
+      state.extensionPath = extensionPath;
+      callback(null, extensionPath);
+    });
+  }
+
   /** 向 AE 侧核对缓存指纹：哪些预览是「图还在但配方/素材变了」。
    *  没有这条，改了配方就只能靠人工删图重渲，用户永远不知道旧图已经不代表当前配方。
    */
@@ -1407,6 +1425,24 @@ var AEV_Library = (function () {
       }
       thumb.appendChild(favoriteButton("presets", item.path, renderPresetList));
 
+      var addButton = document.createElement("button");
+      addButton.type = "button";
+      addButton.className = "card-plus";
+      addButton.textContent = "+";
+      addButton.title = L("preset.applyButton");
+      addButton.setAttribute("aria-label", L("preset.applyButton"));
+      addButton.addEventListener("pointerdown", function (event) {
+        event.stopPropagation();
+      });
+      addButton.addEventListener("click", function (event) {
+        event.stopPropagation();
+        applyPreset(item);
+      });
+      addButton.addEventListener("dblclick", function (event) {
+        event.stopPropagation();
+      });
+      thumb.appendChild(addButton);
+
       if (!item.external) (function (preset) {
         var categoryButton = document.createElement("button");
         categoryButton.type = "button";
@@ -1463,7 +1499,7 @@ var AEV_Library = (function () {
       if (item.external) return;
       if (event.button !== undefined && event.button !== 0) return;
       if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle")) {
+          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
         return;
       }
       startPresetHold(item);
@@ -1472,20 +1508,22 @@ var AEV_Library = (function () {
     button.addEventListener("pointerleave", cancelPresetHold);
     button.addEventListener("pointercancel", cancelPresetHold);
     button.addEventListener("click", function (event) {
-      // 双击会连续触发两次 click；第一次已经应用，忽略后续 click。
-      if (event.detail > 1) {
-        event.preventDefault();
-        return;
-      }
       if (state.presetHoldTriggeredPath === item.path) {
         state.presetHoldTriggeredPath = "";
         event.preventDefault();
         return;
       }
       if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle")) {
+          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
         return;
       }
+    });
+    button.addEventListener("dblclick", function (event) {
+      if (event.target && event.target.closest &&
+          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
+        return;
+      }
+      event.preventDefault();
       applyPreset(item);
     });
     button.addEventListener("contextmenu", function (event) {
@@ -1907,7 +1945,20 @@ var AEV_Library = (function () {
    * 自动新建的图层用 remove() 删掉（依据 T0.4 实测结论）。
    */
   function applyPreset(item) {
-    if (!state.extensionPath) return;
+    setStatus(state.lang === "zh" ? "正在检查 AE 应用目标…" : "Checking AE target…", false);
+    ensureExtensionPath(function (pathError) {
+      if (pathError) {
+        setStatus(
+          (state.lang === "zh" ? "无法应用预设：" : "Cannot apply preset: ") + pathError.message,
+          true
+        );
+        return;
+      }
+      applyPresetWithPath(item);
+    });
+  }
+
+  function applyPresetWithPath(item) {
     engine("AEV_Presets.contextJson()", function (ctxResult) {
       var ctx = parseEngineResult(ctxResult);
       if (!ctx || !ctx.comp) {

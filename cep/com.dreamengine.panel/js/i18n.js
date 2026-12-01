@@ -182,7 +182,8 @@ var AEV_I18N = {
   "msg.noExtDir": ["无法取得扩展目录", "Could not resolve the extension folder"],
   "msg.emptyCatalog": ["AE catalog 返回空值", "AE catalog returned nothing"],
   /* ---------- 预设视图的提示 ---------- */
-  "preset.applyHint": ["（点一下应用到当前合成）", " (click to apply to the current comp)"],
+  "preset.applyHint": ["（双击或点 + 应用到当前合成）", " (double-click or click + to apply to the current comp)"],
+  "preset.applyButton": ["应用预设", "Apply preset"],
   "preset.fallbackCategory": ["预设", "Presets"],
   "preset.applied": ["已应用「{0}」（图层类型 {1}，新增效果 {2}）",
     "Applied “{0}” (layer {1}, {2} effect(s) added)"],

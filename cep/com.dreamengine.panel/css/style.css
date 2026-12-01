@@ -165,7 +165,7 @@ html.keyboard-nav [role="button"]:focus {
 
 /* 预设视图：与效果墙同级的整块区域 */
 .preset-view {
-  --category-width: 168px;
+  --category-width: 176px;
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
@@ -177,12 +177,15 @@ html.keyboard-nav [role="button"]:focus {
 }
 
 .preset-sidebar {
-  width: var(--category-width, 168px);
-  min-width: 118px;
+  width: var(--category-width, 176px);
+  min-width: 104px;
   max-width: calc(100% - 132px);
-  flex: 0 0 var(--category-width, 168px);
-  padding: 12px 8px 12px 12px;
+  flex: 0 0 var(--category-width, 176px);
+  padding: 14px 0 12px 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  align-self: flex-start;
+  max-height: 100%;
 }
 
 .preset-main {
@@ -302,8 +305,8 @@ html.keyboard-nav [role="button"]:focus {
 .preset-static-dot {
   position: absolute;
   z-index: 4;
-  top: 7px;
-  right: 7px;
+  bottom: 7px;
+  left: 7px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -311,9 +314,7 @@ html.keyboard-nav [role="button"]:focus {
   box-shadow: 0 0 0 2px rgba(10, 11, 12, 0.72);
 }
 
-.preset-thumb .favorite-toggle {
-  top: 24px;
-}
+
 
 .preset-grid {
   display: grid;
@@ -968,7 +969,7 @@ select:hover {
      直接写 clamp 不会触发 var(--category-width, 176px) 的兜底，
      而是让 width/flex-basis 整条失效（列宽退化为 auto）。
      因此先给老内核能用的固定值，再用 @supports 升级为自适应。 */
-  --category-width: 168px;
+  --category-width: 176px;
   flex: 1 1 auto;
   display: flex;
   align-items: stretch;
@@ -1425,7 +1426,9 @@ main {
 }
 
 .effect-card:hover .card-plus,
-.effect-card:focus-visible .card-plus {
+.effect-card:focus-within .card-plus,
+.preset-card:hover .card-plus,
+.preset-card:focus-within .card-plus {
   opacity: 1;
 }
 
@@ -1443,7 +1446,7 @@ main {
 .grid.compact .card-name { font-size: var(--card-font-main); line-height: 1.25; }
 .grid.compact .card-meta { display: none; }
 .grid.compact .thumb-placeholder { font-size: 9px; }
-.grid.compact .card-plus { width: 18px; height: 18px; font-size: 11px; }
+.grid.compact .card-plus, .preset-grid.compact .card-plus { width: 18px; height: 18px; font-size: 11px; }
 .grid.compact .favorite-toggle { width: 18px; height: 18px; }
 
 .empty-state {
@@ -3064,6 +3067,28 @@ main {
   .material-card {
     transition: none;
   }
+}
+
+/* CEP 11：单图标按钮用 flex 居中，避免 grid/place-items 在旧内核中的偏移。 */
+.favorite-toggle,
+.card-plus,
+.preset-category-toggle,
+.icon-button,
+.about-link-icon,
+.material-category-button,
+.category-editor button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.favorite-toggle svg,
+.preset-category-toggle svg,
+.icon-button svg,
+.about-link-icon svg,
+.material-category-icon {
+  display: block;
+  margin: auto;
 }
 
 /* ============================================================

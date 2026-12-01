@@ -115,6 +115,9 @@ const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/>
 <section class="materials-view" style="flex:1;min-height:0">
   <aside class="materials-sidebar"><ul class="category-list"></ul></aside>
   <main class="materials-main">
+    <div class="view-search">
+      <label class="search-field"><input class="search" type="search"></label>
+    </div>
     <div class="materials-head">
       <nav class="material-breadcrumb">
         <span class="material-crumb">AE</span>
