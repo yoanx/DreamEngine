@@ -60,6 +60,9 @@ test("Hub package 固定 electron-builder 并声明应用身份", () => {
   assert.equal(pkg.build.nsis.perMachine, false);
   assert.equal(pkg.build.nsis.include, "build/installer.nsh");
   assert.equal(pkg.build.nsis.deleteAppDataOnUninstall, true);
+  assert.deepEqual(pkg.build.nsis.installerLanguages, ["zh_CN", "en_US"]);
+  assert.equal(pkg.build.nsis.multiLanguageInstaller, true);
+  assert.equal(pkg.build.nsis.displayLanguageSelector, true);
 });
 
 test("Hub 的 PowerShell 脚本带 UTF-8 BOM，兼容 Windows PowerShell 5", () => {
@@ -85,6 +88,8 @@ test("Hub 的 PowerShell 脚本带 UTF-8 BOM，兼容 Windows PowerShell 5", () 
 
 const migrationBytes = readFileSync(resolve(ROOT, "hub/installer/migrate_previews.ps1"));
 assert.deepEqual([...migrationBytes.subarray(0, 3)], [0xEF, 0xBB, 0xBF]);
+const permissionBytes = readFileSync(resolve(ROOT, "hub/installer/check_ae_script_permission.ps1"));
+assert.deepEqual([...permissionBytes.subarray(0, 3)], [0xEF, 0xBB, 0xBF]);
 
 test("Hub 窗口、程序和安装器统一使用品牌图标", () => {
   assert.equal(pkg.build.win.icon, "assets/icon.ico");
@@ -118,6 +123,7 @@ test("安装器资源包含面板、字体、L1、离线渲染工具和安装脚
   assert.ok(existsSync(resolve(release, "panel/extension/engine/previewgen.jsx")));
   assert.ok(existsSync(resolve(release, "panel/extension/assets/preview-default.png")));
   assert.ok(existsSync(resolve(HUB, "renderer/about.js")));
+  assert.ok(existsSync(resolve(HUB, "renderer/i18n.js")));
   assert.ok(existsSync(resolve(release, "panel/extension/data/names.json")));
   assert.ok(existsSync(resolve(release, "panel/l1/manifest.json")));
   // 预览已统一为单文件动画：产物目录是 anim/，不再是 frames/
@@ -141,6 +147,8 @@ test("安装器资源包含面板、字体、L1、离线渲染工具和安装脚
   assert.ok(existsSync(resolve(release, "installer/migrate_previews.ps1")));
   assert.ok(existsSync(resolve(release, "installer/install_dreamengine.ps1")));
   assert.ok(existsSync(resolve(release, "installer/uninstall_dreamengine.ps1")));
+  assert.ok(existsSync(resolve(release, "tools/check_ae_script_permission.ps1")));
+  assert.ok(existsSync(resolve(release, "installer/check_ae_script_permission.ps1")));
 });
 
 test("面板源码和安装包不包含开发探针", () => {
@@ -474,6 +482,63 @@ test("安装升级自动迁移原始 L1、效果和预设预览", () => {
   }
 });
 
+test("安装时检测 AE 脚本写入/网络权限", () => {
+  const root = mkdtempSync(join(tmpdir(), "de-ae-permission-"));
+  try {
+    const disabledDir = join(root, "23.0");
+    const enabledDir = join(root, "24.0");
+    mkdirSync(disabledDir, { recursive: true });
+    mkdirSync(enabledDir, { recursive: true });
+    writeFileSync(
+      join(disabledDir, "Adobe After Effects 23.0 设置.txt"),
+      '"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "0"\r\n',
+      "utf8",
+    );
+    writeFileSync(
+      join(enabledDir, "Adobe After Effects 24.0 设置.txt"),
+      '"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "1"\r\n',
+      "utf8",
+    );
+    const output = join(root, "permission.json");
+    execFileSync("powershell.exe", [
+      "-NoProfile",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-File",
+      resolve(ROOT, "hub/installer/check_ae_script_permission.ps1"),
+      "-PrefsRoot",
+      root,
+      "-OutputPath",
+      output,
+      "-Quiet",
+    ], { stdio: "pipe" });
+    const report = readJson(output);
+    assert.equal(report.status, "disabled");
+    assert.equal(report.items.length, 2);
+    assert.equal(report.items.find((item) => item.version === "23.0").enabled, false);
+    assert.equal(report.items.find((item) => item.version === "24.0").enabled, true);
+    let failCode = 0;
+    try {
+      execFileSync("powershell.exe", [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        resolve(ROOT, "hub/installer/check_ae_script_permission.ps1"),
+        "-PrefsRoot",
+        root,
+        "-FailWhenDisabled",
+        "-Quiet",
+      ], { stdio: "pipe" });
+    } catch (error) {
+      failCode = error.status;
+    }
+    assert.equal(failCode, 2);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("NSIS 安装和卸载复用脚本，卸载清理范围覆盖 CEP 本地存储", () => {
   const nsis = read(resolve(HUB, "build/installer.nsh"));
   const installer = read(resolve(ROOT, "tools/install_dreamengine.ps1"));
@@ -485,6 +550,16 @@ test("NSIS 安装和卸载复用脚本，卸载清理范围覆盖 CEP 本地存�
   assert.match(nsis, /powershell\.exe/);
   assert.match(nsis, /!macro customUnInstall/);
   assert.match(nsis, /uninstall_dreamengine\.ps1/);
+  assert.match(nsis, /check_ae_script_permission\.ps1/);
+  assert.match(nsis, /FailWhenDisabled/);
+  assert.match(nsis, /LangString DREAMENGINE_AE_PERMISSION 2052/);
+  assert.match(nsis, /LangString DREAMENGINE_AE_PERMISSION 1033/);
+  assert.match(nsis, /-PanelLang/);
+  assert.match(installer, /ae-script-permission\.json/);
+  assert.match(installer, /ui_prefs\.json/);
+  assert.match(installer, /generate_plugin_effects\.ps1/);
+  assert.match(installer, /-CatalogOnly/);
+  assert.match(installer, /Test-AeRunning/);
   assert.match(nsis, /\$\{isUpdated\}/);
   assert.match(installer, /install-state\.json/);
   assert.match(installer, /migrate_previews\.ps1/);

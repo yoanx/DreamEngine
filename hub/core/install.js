@@ -44,6 +44,15 @@ function status(paths) {
       }
     }
   };
+  let aeScriptPermission = null;
+  try {
+    aeScriptPermission = JSON.parse(
+      fs.readFileSync(paths.aeScriptPermission, "utf8").replace(/^\uFEFF/, ""),
+    );
+  } catch {
+    /* 旧版安装或首次启动还没有检测报告 */
+  }
+
   const previewRoot = previewPaths.currentRoot(paths);
   countPreviewFiles(path.join(paths.dataDir, "thumbs"));
   countPreviewFiles(path.join(previewRoot, "effects"));
@@ -74,6 +83,7 @@ function status(paths) {
     thumbCount: thumbs,
     presetCount: presetsCount,
     indexes: runtimeFiles,
+    aeScriptPermission,
   };
 }
 

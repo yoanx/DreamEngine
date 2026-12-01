@@ -70,7 +70,7 @@
   }
   function setText(id, text) {
     const node = el(id);
-    if (node) node.textContent = text == null ? "" : String(text);
+    if (node) node.textContent = text == null ? "" : (window.AEV_HubI18n ? window.AEV_HubI18n.t(String(text)) : String(text));
   }
   function show(id, visible) {
     const node = el(id);

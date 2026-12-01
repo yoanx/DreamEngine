@@ -74,7 +74,7 @@ function formatSize(bytes) {
 
 function setStatus(text, isError) {
   const el = $("statusText");
-  el.textContent = text;
+  el.textContent = window.AEV_HubI18n ? window.AEV_HubI18n.t(text) : text;
   el.style.color = isError ? "var(--danger)" : "";
 }
 
@@ -2267,6 +2267,28 @@ function fillSettings(snap) {
       : "自动检测";
     aeNode.title = manualAe;
   }
+  const permissionNode = $("setAeScriptPermission");
+  if (permissionNode) {
+    const permission = ext.aeScriptPermission;
+    if (!permission || !permission.status) {
+      permissionNode.textContent = "未检测";
+      permissionNode.title = "";
+    } else if (permission.status === "enabled") {
+      permissionNode.textContent = "已开启";
+      permissionNode.title = permission.checkedAt ? "检测时间：" + permission.checkedAt : "";
+    } else if (permission.status === "disabled") {
+      const versions = (Array.isArray(permission.items) ? permission.items : [])
+        .filter((item) => item && item.enabled === false)
+        .map((item) => item.version)
+        .filter(Boolean)
+        .join("、");
+      permissionNode.textContent = "未开启" + (versions ? "（AE " + versions + "）" : "");
+      permissionNode.title = "After Effects → 编辑 → 首选项 → 脚本与表达式 → 允许脚本写入文件和访问网络";
+    } else {
+      permissionNode.textContent = "未知";
+      permissionNode.title = "启动一次 After Effects 后再重新安装以检测";
+    }
+  }
   const clearAeButton = $("btnClearAeExe");
   if (clearAeButton) clearAeButton.disabled = !manualAe;
 
@@ -2293,9 +2315,12 @@ async function refreshUiPrefs() {
   if (!select || !hubHas("readUiPrefs")) return;
   try {
     const prefs = await window.hub.readUiPrefs();
-    select.value = (prefs && prefs.panelLang) || "zh";
+    const lang = (prefs && prefs.panelLang) || "zh";
+    select.value = lang;
+    if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
   } catch {
     select.value = "zh";
+    if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage("zh");
   }
 }
 
@@ -2309,7 +2334,8 @@ async function setPanelLanguage(lang) {
     setStatus("保存面板语言失败：" + ((result && result.reason) || "未知原因"), true);
     return;
   }
-  setStatus(lang === "en" ? "AE 面板语言已改为 English，重启面板后生效" : "AE 面板语言已改为中文，重启面板后生效");
+  if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
+  setStatus(lang === "en" ? "Interface language changed to English. Reopen the panel to apply it." : "界面语言已改为中文，重新打开面板后生效");
 }
 
 async function chooseAeExe() {
@@ -2638,6 +2664,7 @@ function bind() {
 
 async function boot() {
   bind();
+  if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
   const snap = await refreshAeState();
   await loadPresetCategories();
   await loadPresets();

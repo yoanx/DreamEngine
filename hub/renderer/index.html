@@ -430,6 +430,7 @@
     <div class="panel">
       <div class="panel-title">After Effects</div>
       <div class="kv"><span>可执行文件</span><code id="setAeExe">自动检测</code></div>
+      <div class="kv"><span>脚本写入/网络权限</span><code id="setAeScriptPermission">未检测</code></div>
       <div class="panel-row actions">
         <button class="btn ghost" id="btnChooseAeExe"
                 title="选择自定义安装目录中的 Support Files\AfterFX.exe">选择 AfterFX.exe</button>
@@ -440,8 +441,8 @@
     <div class="panel">
       <div class="panel-title">外观</div>
       <div class="kv">
-        <span>AE 面板语言</span>
-        <select class="input" id="setPanelLang" aria-label="AE 面板语言">
+        <span>界面语言</span>
+        <select class="input" id="setPanelLang" aria-label="界面语言">
           <option value="zh">中文</option>
           <option value="en">English</option>
         </select>
@@ -633,6 +634,7 @@
   <span id="statusRight" class="muted"></span>
 </footer>
 
+<script src="i18n.js"></script>
 <script src="about.js"></script>
 <script src="app.js"></script>
 <script src="flow.js"></script>

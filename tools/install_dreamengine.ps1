@@ -21,7 +21,8 @@ param(
   [switch]$UpdateL1,
   [switch]$NoDebugMode,
   [switch]$WhatIf,
-  [switch]$Quiet
+  [switch]$Quiet,
+  [string]$PanelLang = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,6 +35,14 @@ function Fail {
   param([string]$Text)
   Write-Host "[错误] $Text" -ForegroundColor Red
   exit 1
+}
+function Test-AeRunning {
+  try {
+    $out = & tasklist /FI "IMAGENAME eq AfterFX.exe" /NH 2>$null
+    return (($out -join "`n") -match "AfterFX\.exe")
+  } catch {
+    return $false
+  }
 }
 
 function Copy-TreeFast {
@@ -61,10 +70,33 @@ $presetBundleSrc = Join-Path $Source "presets"
 $previewsSrc = Join-Path $Source "previews"
 $toolsSrc = Join-Path $Source "tools"
 $docs     = [Environment]::GetFolderPath("MyDocuments")
-$userPresets = Join-Path $docs "DreamEngine\presets"
+$userRoot = Join-Path $docs "DreamEngine"
+$userPresets = Join-Path $userRoot "presets"
+$probe = Join-Path $docs "DreamEngineProbe"
+$uiPrefsPath = Join-Path $userRoot "ui_prefs.json"
 
+if ($PanelLang -and $PanelLang -notin @("zh", "en")) {
+  Fail "PanelLang 只能是 zh 或 en"
+}
 if (-not (Test-Path (Join-Path $extSrc "index.html"))) {
   Fail "安装源不完整：缺少 extension\index.html（源目录：$Source）"
+}
+
+# 安装器选择的语言同时写入 Hub 与面板共用的偏好文件。
+if (-not $WhatIf -and $PanelLang) {
+  New-Item -ItemType Directory -Force -Path $userRoot | Out-Null
+  $prefs = [ordered]@{ version = 1; panelLang = $PanelLang; aeExe = "" }
+  if (Test-Path -LiteralPath $uiPrefsPath) {
+    try {
+      $existing = Get-Content -LiteralPath $uiPrefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
+      if ($existing.aeExe) { $prefs.aeExe = [string]$existing.aeExe }
+    } catch {}
+  }
+  [System.IO.File]::WriteAllText(
+    $uiPrefsPath,
+    ($prefs | ConvertTo-Json -Depth 3),
+    (New-Object System.Text.UTF8Encoding($false))
+  )
 }
 
 # CEP 扩展目录是用户级的，不需要管理员权限
@@ -307,6 +339,69 @@ if ((Test-Path $toolsSrc) -and -not $WhatIf) {
   Say "离线工具已部署：$toolsDst" "Green"
 }
 
+# ---------- 7.1 检测 AE 脚本写入权限 ----------
+# 这个开关关闭时，AE 内脚本无法写插件目录/预览结果。安装时只提示，不阻止安装；
+# 用户之后仍然可以打开 AE 修改设置。检测结果也留给 Hub 设置页读取。
+$permissionStatus = "unknown"
+$permissionScript = Join-Path $PSScriptRoot "check_ae_script_permission.ps1"
+if (-not (Test-Path -LiteralPath $permissionScript)) {
+  $permissionScript = Join-Path $toolsSrc "check_ae_script_permission.ps1"
+}
+if (-not (Test-Path -LiteralPath $permissionScript)) {
+  $permissionScript = Join-Path (Split-Path -Parent $PSScriptRoot) "hub\installer\check_ae_script_permission.ps1"
+}
+if (Test-Path -LiteralPath $permissionScript) {
+  if ($WhatIf) {
+    & $permissionScript
+  } else {
+    $permissionReport = Join-Path $docs "DreamEngine\ae-script-permission.json"
+    & $permissionScript -OutputPath $permissionReport -Quiet
+    try {
+      $permission = Get-Content -LiteralPath $permissionReport -Raw -Encoding UTF8 | ConvertFrom-Json
+      $permissionStatus = [string]$permission.status
+      if ($permission.status -eq "disabled") {
+        $disabledVersions = @($permission.items | Where-Object { -not $_.enabled } | ForEach-Object { $_.version })
+        Say ("检测到 AE 脚本写入/网络权限未开启：" + ($disabledVersions -join ", ")) "Yellow"
+        Say "请打开 After Effects → 编辑 → 首选项 → 脚本与表达式，勾选“允许脚本写入文件和访问网络”，然后完全重启 AE。" "Yellow"
+      } elseif ($permission.status -eq "enabled") {
+        Say "AE 脚本写入/网络权限：已开启" "Green"
+      } else {
+        Say "未检测到 AE 脚本权限配置（启动一次 AE 后再检查）" "Gray"
+      }
+    } catch {
+      Say "AE 脚本权限检测结果读取失败：$($_.Exception.Message)" "Yellow"
+    }
+  }
+} else {
+  Say "未找到 AE 脚本权限检测脚本，跳过检测" "Yellow"
+}
+
+
+# 权限已开启时，安装阶段顺手做一次效果分类扫描；失败不影响安装。
+if (-not $WhatIf -and $permissionStatus -eq "enabled") {
+  $syncScript = Join-Path (Split-Path -Parent $PSScriptRoot) "tools\generate_plugin_effects.ps1"
+  if (-not (Test-Path -LiteralPath $syncScript)) {
+    $syncScript = Join-Path $toolsSrc "generate_plugin_effects.ps1"
+  }
+  if (Test-Path -LiteralPath $syncScript) {
+    if (Test-AeRunning) {
+      if ($PanelLang -eq "en") { Say "AE is running; skipped automatic effect category sync. Close AE and sync from Hub." "Yellow" }
+      else { Say "AE 正在运行，已跳过自动效果分类同步；关闭 AE 后请在 Hub 中手动同步。" "Yellow" }
+    } else {
+      if ($PanelLang -eq "en") { Say "AE script permission is enabled; syncing effect categories..." "Cyan" }
+      else { Say "AE 脚本权限已开启，正在同步效果分类..." "Cyan" }
+      $syncOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $syncScript -Probe $probe -Extension $Target -CatalogOnly -Timeout 300 2>&1
+      $syncCode = $LASTEXITCODE
+      if ($syncCode -eq 0) {
+        if ($PanelLang -eq "en") { Say "Effect category sync completed." "Green" }
+        else { Say "效果分类同步完成。" "Green" }
+      } else {
+        if ($PanelLang -eq "en") { Say "Automatic effect category sync failed. Install completed; sync again from Hub." "Yellow" }
+        else { Say "自动同步效果分类失败，安装已完成；请稍后在 Hub 中重新同步。" "Yellow" }
+      }
+    }
+  }
+}
 # ---------- 8. 记录注册表原始状态 ----------
 # 更新会复用现有 install-state.json。只有第一次安装时才记录原值，
 # 否则第二次安装会把 DreamEngine 写入的 1 误当成用户原值。
