@@ -1055,17 +1055,29 @@ test("面板用户预设按文件夹分层，可展开/收起", () => {
   assert.match(i18n, /"preset\.collapse"/);
 });
 
-test("预设右键菜单可直接应用，加号区域不受 3D 倾斜干扰", () => {
+test("预设右键菜单可直接应用，加号使用 pointerdown 且卡片不再保留 3D 上下文", () => {
   const lib = read("cep/com.dreamengine.panel/js/library.js");
   const code = codeOf(lib);
   const tilt = read("cep/com.dreamengine.panel/js/card_tilt.js");
   const css = read("cep/com.dreamengine.panel/css/style.css");
+  const cardRule = css.match(/\.effect-card,\s*\.preset-card,\s*\.material-card\s*\{([\s\S]*?)\}/);
+  const presetPlusStart = code.indexOf('addButton.title = L("preset.applyButton")');
+  const presetPlusEnd = code.indexOf('thumb.appendChild(addButton)', presetPlusStart);
+  const presetPlus = code.slice(presetPlusStart, presetPlusEnd);
 
   assert.match(code, /function openPresetCategoryMenu\(item, x, y\)/);
   assert.match(code, /menu\.appendChild\(menuTitle\(item\.name\)\)/);
   assert.match(code, /menuButton\(L\("preset\.applyButton"\)/);
   assert.match(tilt, /CONTROL_SELECTOR/);
   assert.match(tilt, /event\.target\.closest\(CONTROL_SELECTOR\)/);
+  assert.ok(cardRule, "没有找到卡片公共规则");
+  assert.doesNotMatch(cardRule[1], /transform-style:\s*preserve-3d/);
+  assert.match(presetPlus, /addButton\.addEventListener\("pointerdown"[\s\S]*?applyPreset\(item\)/);
+  const clickStart = presetPlus.indexOf('addButton.addEventListener("click"');
+  const keydownStart = presetPlus.indexOf('addButton.addEventListener("keydown"');
+  assert.ok(clickStart >= 0 && keydownStart > clickStart, "没有找到 click/keydown 处理段");
+  assert.doesNotMatch(presetPlus.slice(clickStart, keydownStart), /applyPreset\(item\)/);
+  assert.match(presetPlus, /addButton\.addEventListener\("keydown"[\s\S]*?applyPreset\(item\)/);
   assert.match(css, /\.card-plus\s*\{[\s\S]*?width:\s*26px;[\s\S]*?height:\s*26px;/);
 });
 

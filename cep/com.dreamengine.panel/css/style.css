@@ -2972,7 +2972,6 @@ main {
   --tilt-x: 0deg;
   --tilt-y: 0deg;
 
-  transform-style: preserve-3d;
   transition:
     transform 150ms ease-out,
     border-color 240ms ease;

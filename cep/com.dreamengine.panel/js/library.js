@@ -1487,9 +1487,25 @@ var AEV_Library = (function () {
       addButton.title = L("preset.applyButton");
       addButton.setAttribute("aria-label", L("preset.applyButton"));
       addButton.addEventListener("pointerdown", function (event) {
+        if (event.button !== undefined && event.button !== 0) return;
+        event.preventDefault();
         event.stopPropagation();
+        applyPreset(item);
       });
       addButton.addEventListener("click", function (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      });
+      addButton.addEventListener("keydown", function (event) {
+        if (
+          event.key !== "Enter" &&
+          event.key !== " " &&
+          event.keyCode !== 13 &&
+          event.keyCode !== 32
+        ) {
+          return;
+        }
+        event.preventDefault();
         event.stopPropagation();
         applyPreset(item);
       });
