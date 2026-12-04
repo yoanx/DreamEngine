@@ -65,6 +65,23 @@ var AEV_Presets = (function () {
         }
     }
 
+    /** 递归收集真实文件夹；空文件夹也要作为分类返回。 */
+    function collectFolders(folder, depth, out) {
+        if (depth >= MAX_DEPTH) return;
+        var entries = [];
+        try {
+            entries = folder.getFiles();
+        } catch (e) {
+            return;
+        }
+        for (var i = 0; i < entries.length; i++) {
+            var entry = entries[i];
+            if (!(entry instanceof Folder)) continue;
+            out.push(entry.fsName);
+            collectFolders(entry, depth + 1, out);
+        }
+    }
+
     /**
      * 预设的分类：取所在目录名（AE 自带预设按目录分门别类）。
      * 传文件路径或目录路径都支持。
@@ -830,6 +847,14 @@ var AEV_Presets = (function () {
         var items = [];
         var seen = {};
         var externalCount = 0;
+        var folderPaths = [];
+        var folders = [];
+        collectFolders(dir, 0, folderPaths);
+        for (var fi = 0; fi < folderPaths.length; fi++) {
+            var relativePath = relativeFolder(dir, folderPaths[fi]);
+            if (relativePath) folders.push(jsonText(relativePath));
+        }
+        folders.sort();
 
         function add(pathText, name, category, source, sourceKind, external, folderPath) {
             var key = pathKey(pathText);
@@ -870,6 +895,7 @@ var AEV_Presets = (function () {
         return '{"status":"ok","count":' + items.length +
                ',"externalCount":' + externalCount +
                ',"folder":' + jsonText(dir.fsName) +
+               ',"folders":[' + folders.join(",") + ']' +
                ',"items":[' + items.join(",") + "]}";
     }
 

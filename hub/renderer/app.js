@@ -349,6 +349,13 @@ function renderCategories() {
   const aeCounts = {};
   const userFolders = new Map();
   const libraryFolders = new Map();
+  for (const folder of presetFolderCategories()) {
+    const parts = folder.split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) {
+      const key = parts.slice(0, i).join("/");
+      if (!libraryFolders.has(key)) libraryFolders.set(key, 0);
+    }
+  }
   let userTotal = 0;
   for (const item of state.presets) {
     if (isPresetFavorite(item.path)) counts.favorite++;

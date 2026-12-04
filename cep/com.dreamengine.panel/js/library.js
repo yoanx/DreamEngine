@@ -23,6 +23,7 @@ var AEV_Library = (function () {
     pluginPreviewCount: 0,
     // 预设库（M3）：用户自建库里的 .ffx 和 Hub 生成的预览索引
     presets: [],
+    presetFolders: [],
     presetFolder: "",
     presetQuery: "",
     presetPreviews: {},
@@ -1270,14 +1271,17 @@ var AEV_Library = (function () {
 
   function libraryFolderPaths() {
     var folders = {};
-    for (var i = 0; i < state.presets.length; i++) {
-      if (state.presets[i].external) continue;
-      var folder = presetFolderPath(state.presets[i]);
-      if (!folder) continue;
-      var parts = folder.split("/");
+    function addFolder(folder) {
+      if (!folder) return;
+      var parts = String(folder).split("/");
       for (var p = 1; p <= parts.length; p++) {
         folders[parts.slice(0, p).join("/")] = true;
       }
+    }
+    for (var f = 0; f < state.presetFolders.length; f++) addFolder(state.presetFolders[f]);
+    for (var i = 0; i < state.presets.length; i++) {
+      if (state.presets[i].external) continue;
+      addFolder(presetFolderPath(state.presets[i]));
     }
     var out = [];
     for (var key in folders) {
@@ -1363,6 +1367,7 @@ var AEV_Library = (function () {
           return;
         }
         state.presets = data.items || [];
+        state.presetFolders = data.folders || [];
         state.presetFolder = data.folder || "";
         prunePresetFavorites(function () {
           loadPresetIndex(function () {
@@ -1671,6 +1676,10 @@ var AEV_Library = (function () {
     var userLabel = "用户预设";
     var userFolders = {};
     var libraryFolders = {};
+    var allLibraryFolders = libraryFolderPaths();
+    for (var lf = 0; lf < allLibraryFolders.length; lf++) {
+      libraryFolders[allLibraryFolders[lf]] = 0;
+    }
     for (var i = 0; i < items.length; i++) {
       if (isFavorite("presets", items[i].path)) favoriteCount++;
       if (items[i].external) {
@@ -1932,6 +1941,10 @@ var AEV_Library = (function () {
     var menu = byId("presetCategoryMenu");
     if (!menu) return;
     menu.textContent = "";
+    menu.appendChild(menuTitle(item.name));
+    menu.appendChild(menuButton(L("preset.applyButton"), false, false, function () {
+      applyPreset(item);
+    }));
     menu.appendChild(menuTitle(L("preset.moveCategory")));
     var current = presetFolderPath(item);
     function moveTo(folder) {

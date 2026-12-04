@@ -48,6 +48,12 @@ test("本地预设分类来自文件夹树", () => {
   assert.match(engine, /createCategoryJson/);
   assert.match(engine, /moveToCategoryJson/);
   assert.match(engine, /deleteCategoryJson/);
+  assert.match(engine, /function collectFolders/);
+  assert.match(engine, /"folders":\[/);
+  assert.match(library, /presetFolders: \[\]/);
+  assert.match(library, /state\.presetFolders = data\.folders \|\| \[\]/);
+  assert.match(library, /for \(var lf = 0; lf < allLibraryFolders\.length; lf\+\+\)/);
+  assert.match(app, /for \(const folder of presetFolderCategories\(\)\)[\s\S]*libraryFolders\.set\(key, 0\)/);
 });
 
 test("Hub 侧栏把用户预设按文件夹层级展示", () => {

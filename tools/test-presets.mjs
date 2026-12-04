@@ -1041,12 +1041,32 @@ test("面板用户预设按文件夹分层，可展开/收起", () => {
   assert.match(code, /itemFolder\.indexOf\(wantFolder \+ "\/"\) !== 0/);
   // 计数含子目录：祖先目录逐级累加
   assert.match(code, /userFolders\[folderKey\] = \(userFolders\[folderKey\] \|\| 0\) \+ 1/);
+  // 本地分类来自真实文件夹，空文件夹也显示并可移入预设
+  assert.match(engine, /function collectFolders/);
+  assert.match(engine, /,"folders":\[/);
+  assert.match(code, /presetFolders: \[\]/);
+  assert.match(code, /state\.presetFolders = data\.folders \|\| \[\]/);
+  assert.match(code, /for \(var lf = 0; lf < allLibraryFolders\.length; lf\+\+\)/);
 
   assert.match(css, /\.category-main\s*\{/);
   assert.match(css, /\.category-toggle\s*\{/);
   assert.match(css, /\.no-flex-gap \.category-main/);
   assert.match(i18n, /"preset\.expand"/);
   assert.match(i18n, /"preset\.collapse"/);
+});
+
+test("预设右键菜单可直接应用，加号区域不受 3D 倾斜干扰", () => {
+  const lib = read("cep/com.dreamengine.panel/js/library.js");
+  const code = codeOf(lib);
+  const tilt = read("cep/com.dreamengine.panel/js/card_tilt.js");
+  const css = read("cep/com.dreamengine.panel/css/style.css");
+
+  assert.match(code, /function openPresetCategoryMenu\(item, x, y\)/);
+  assert.match(code, /menu\.appendChild\(menuTitle\(item\.name\)\)/);
+  assert.match(code, /menuButton\(L\("preset\.applyButton"\)/);
+  assert.match(tilt, /CONTROL_SELECTOR/);
+  assert.match(tilt, /event\.target\.closest\(CONTROL_SELECTOR\)/);
+  assert.match(css, /\.card-plus\s*\{[\s\S]*?width:\s*26px;[\s\S]*?height:\s*26px;/);
 });
 
 /* ---------- 运行 ---------- */

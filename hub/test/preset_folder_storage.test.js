@@ -18,17 +18,20 @@ function workspace() {
   return { root, paths };
 }
 
-test("文件夹路径就是分类，空文件夹不进入分类列表", () => {
+test("文件夹路径就是分类，空文件夹也进入分类列表", () => {
   const { root, paths } = workspace();
   try {
     fs.writeFileSync(path.join(paths.presets, "root.ffx"), "x", "utf8");
     fs.mkdirSync(path.join(paths.presets, "转场", "故障"), { recursive: true });
     fs.writeFileSync(path.join(paths.presets, "转场", "a.ffx"), "x", "utf8");
     fs.writeFileSync(path.join(paths.presets, "转场", "故障", "b.ffx"), "x", "utf8");
-    fs.mkdirSync(path.join(paths.presets, "空分类"), { recursive: true });
+    fs.mkdirSync(path.join(paths.presets, "空分类", "子分类"), { recursive: true });
 
     const result = presets.list(paths);
-    assert.deepEqual(result.folders, ["转场", "转场/故障"]);
+    assert.deepEqual(
+      new Set(result.folders),
+      new Set(["转场", "转场/故障", "空分类", "空分类/子分类"]),
+    );
     const byName = new Map(result.items.map((item) => [item.fileName, item]));
     assert.equal(byName.get("root.ffx").folderPath, "");
     assert.equal(byName.get("a.ffx").folderPath, "转场");

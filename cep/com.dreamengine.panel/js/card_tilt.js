@@ -8,6 +8,7 @@
 
 (function () {
   var CARD_SELECTOR = ".effect-card, .preset-card, .material-card";
+  var CONTROL_SELECTOR = ".card-plus, .favorite-toggle, .preset-category-toggle";
   var active = null;
   var frame = 0;
 
@@ -29,6 +30,15 @@
 
   document.addEventListener("pointermove", function (event) {
     if (event.pointerType === "touch") return;
+    /* 卡片按钮位于 transform 内部。悬停按钮时继续倾斜会让按钮在
+       pointerdown/pointerup 之间移动，浏览器因此吞掉 click。 */
+    if (event.target && event.target.closest && event.target.closest(CONTROL_SELECTOR)) {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      return;
+    }
     var card = cardFrom(event.target);
     if (!card) return;
     if (active && active !== card) reset(active);

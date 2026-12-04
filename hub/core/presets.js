@@ -191,7 +191,9 @@ function list(paths) {
     });
   };
 
+  const folders = [];
   if (rootExists) {
+    walkPresetFolders(paths.presets, paths.presets, folders, 0);
     const files = [];
     walkPresetFiles(paths.presets, files, 0);
     for (const full of files) {
@@ -239,14 +241,8 @@ function list(paths) {
   }
   previewNames.assignPresetFolders(items);
 
-  /* 文件夹分类只收录实际包含预设的文件夹；空文件夹不显示。 */
-  const folderSet = new Set();
-  for (const item of items) {
-    if (item.external) continue;
-    const parts = String(item.folderPath || "").split("/").filter(Boolean);
-    for (let i = 1; i <= parts.length; i += 1) folderSet.add(parts.slice(0, i).join("/"));
-  }
-  const folders = [...folderSet].sort((a, b) => a.localeCompare(b, "zh"));
+  /* 分类以真实文件夹为准；空文件夹也保留，创建后立即可见。 */
+  folders.sort((a, b) => a.localeCompare(b, "zh"));
 
   /* 直接文件系统操作后，失效收藏在扫描时清理。 */
   presetCategories.pruneFavorites(paths, items.map((item) => item.path));
@@ -258,6 +254,22 @@ function list(paths) {
     folders,
     items,
   };
+}
+
+function walkPresetFolders(root, dir, output, depth) {
+  if ((depth || 0) >= 6) return;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const full = path.join(dir, entry.name);
+    output.push(relativeFolder(root, full));
+    walkPresetFolders(root, full, output, (depth || 0) + 1);
+  }
 }
 
 function walkPresetFiles(dir, output, depth) {
