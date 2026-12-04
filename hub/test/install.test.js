@@ -17,7 +17,7 @@ function makePaths() {
   fs.writeFileSync(path.join(paths.extDir, "index.html"), "<html></html>", "utf8");
   fs.writeFileSync(
     paths.manifestXml,
-    '<ExtensionManifest ExtensionBundleVersion="0.3.4"></ExtensionManifest>',
+    '<ExtensionManifest ExtensionBundleVersion="0.3.5"></ExtensionManifest>',
     "utf8",
   );
   return { root, paths };
@@ -38,7 +38,7 @@ test("install.status 读取安装时生成的 AE 脚本权限报告", () => {
     );
     const result = install.status(paths);
     assert.equal(result.installed, true);
-    assert.equal(result.version, "0.3.4");
+    assert.equal(result.version, "0.3.5");
     assert.equal(result.aeScriptPermission.status, "disabled");
     assert.equal(result.aeScriptPermission.items[0].version, "23.0");
   } finally {

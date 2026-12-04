@@ -34,6 +34,7 @@ const catalog = require("./core/catalog");
 const effects = require("./core/effects");
 const effectFavorites = require("./core/effect_favorites");
 const previewPackage = require("./core/preview_package");
+const presetPackage = require("./core/preset_package");
 const previewPaths = require("./core/preview_paths");
 const { buildEffectPreviews } = require("./core/effect_preview_builder");
 const { convertPresetPreviews } = require("./core/preset_preview_format");
@@ -368,7 +369,7 @@ function registerIpc() {
     return summary;
   });
 
-  ipcMain.handle("presets:pick", async () => {
+  ipcMain.handle("presets:pick", async (_event, options = {}) => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "选择 After Effects 预设",
       buttonLabel: "导入",
@@ -376,12 +377,35 @@ function registerIpc() {
       filters: [{ name: "After Effects 预设", extensions: ["ffx"] }],
     });
     if (result.canceled || !result.filePaths.length) return { imported: [], skipped: [] };
-    const done = presets.importFiles(result.filePaths, paths);
-    return done;
+    return presets.importFiles(result.filePaths, paths, options.category || "");
   });
 
   // 拖拽进来的路径：文件对话框之外的第二种入口（面板里也保留了这条）
-  ipcMain.handle("presets:importPaths", (_event, files) => presets.importFiles(files || [], paths));
+  ipcMain.handle("presets:importPaths", (_event, files, category) =>
+    presets.importFiles(files || [], paths, category || ""),
+  );
+  ipcMain.handle("presets:packageImport", async () => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "导入 DreamEngine 预设包",
+      buttonLabel: "导入",
+      properties: ["openFile"],
+      filters: [{ name: "DreamEngine 预设包", extensions: ["zip"] }],
+    });
+    if (result.canceled || !result.filePaths.length) return { ok: false, reason: "cancelled" };
+    return presetPackage.importPresets(paths, result.filePaths[0]);
+  });
+  ipcMain.handle("presets:packageExport", async (_event, options = {}) => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: "导出 DreamEngine 预设包",
+      buttonLabel: "导出",
+      defaultPath: path.join(paths.docsDir, "DreamEngine-Presets-" + stamp + ".zip"),
+      filters: [{ name: "DreamEngine 预设包", extensions: ["zip"] }],
+    });
+    if (result.canceled || !result.filePath) return { ok: false, reason: "cancelled" };
+    return presetPackage.exportPresets(paths, result.filePath, options || {});
+  });
+
   ipcMain.handle("presets:delete", (_event, target) => presets.removePreset(target, paths));
   ipcMain.handle("presets:rename", (_event, target, name) => {
     const renamed = presets.renamePreset(target, name, paths);
@@ -392,12 +416,41 @@ function registerIpc() {
   });
   ipcMain.handle("presets:clearRender", (_event, target) => presets.clearPreview(target, paths));
   ipcMain.handle("categories:load", () => presetCategories.read(paths));
-  ipcMain.handle("categories:create", (_event, name) => presetCategories.create(paths, name));
-  ipcMain.handle("categories:rename", (_event, id, name) => presetCategories.rename(paths, id, name));
-  ipcMain.handle("categories:delete", (_event, id) => presetCategories.remove(paths, id));
-  ipcMain.handle("categories:assign", (_event, target, id) =>
-    presetCategories.assign(paths, target, id),
+  ipcMain.handle("categories:create", (_event, name) => {
+    const result = presets.createCategoryFolder(paths, name);
+    if (!result.ok) return result;
+    return {
+      ...result,
+      category: {
+        id: "folder:" + result.categoryPath,
+        name: String(result.categoryPath).split("/").pop(),
+        path: result.categoryPath,
+      },
+    };
+  });
+  ipcMain.handle("categories:rename", (_event, id, name) => {
+    const oldPath = String(id || "").replace(/^folder:/, "");
+    const result = presets.renameCategoryFolder(paths, oldPath, name);
+    if (result.ok && !result.unchanged) {
+      for (const move of result.moves || []) {
+        presetCategories.movePath(paths, move.previousPath, move.path);
+        presets.remapPreviewReferences(paths, move.previousPath, move.path, path.basename(move.path, ".ffx"));
+      }
+    }
+    return result;
+  });
+  ipcMain.handle("categories:delete", (_event, id) =>
+    presets.deleteCategoryFolder(paths, String(id || "").replace(/^folder:/, "")),
   );
+  ipcMain.handle("categories:assign", (_event, target, id) => {
+    const result = presets.movePresetToCategory(paths, target, String(id || "").replace(/^folder:/, ""));
+    if (!result.ok) return result;
+    if (!result.unchanged) {
+      presetCategories.movePath(paths, result.previousPath, result.path);
+      presets.remapPreviewReferences(paths, result.previousPath, result.path, path.basename(result.path, ".ffx"));
+    }
+    return { ...result, doc: presetCategories.read(paths) };
+  });
   ipcMain.handle("categories:toggleFavorite", (_event, target) =>
     presetCategories.toggleFavorite(paths, target),
   );

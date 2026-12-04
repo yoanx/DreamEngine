@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld("hub", {
   pickPresets: () => ipcRenderer.invoke("presets:pick"),
   importPaths: (files) => ipcRenderer.invoke("presets:importPaths", files),
   deletePreset: (target) => ipcRenderer.invoke("presets:delete", target),
+  importPresetPackage: () => ipcRenderer.invoke("presets:packageImport"),
+  exportPresetPackage: (options) => ipcRenderer.invoke("presets:packageExport", options),
   renamePreset: (target, name) => ipcRenderer.invoke("presets:rename", target, name),
   clearPresetRender: (target) => ipcRenderer.invoke("presets:clearRender", target),
   loadPresetCategories: () => ipcRenderer.invoke("categories:load"),

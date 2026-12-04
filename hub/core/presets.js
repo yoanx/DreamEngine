@@ -13,10 +13,42 @@ const path = require("node:path");
 const presetSources = require("./preset_sources");
 const previewPaths = require("./preview_paths");
 const previewNames = require("./preview_names");
+const presetCategories = require("./preset_categories");
 
 /** 统一成小写正斜杠路径做比较：Windows 下大小写与分隔符都会变 */
 function norm(p) {
   return String(p || "").replace(/\\/g, "/").toLowerCase();
+}
+
+/** 预设根目录内的相对文件夹路径；根目录返回空串。 */
+function relativeFolder(root, full) {
+  const rootFull = path.resolve(String(root || ""));
+  const fileFull = path.resolve(String(full || ""));
+  if (fileFull === rootFull) return "";
+  const prefix = rootFull.toLowerCase() + path.sep;
+  if (!fileFull.toLowerCase().startsWith(prefix)) return "";
+  return path.relative(rootFull, fileFull).replace(/\\/g, "/");
+}
+
+/** 分类输入统一成相对路径；非法路径返回 null。 */
+function normalizeCategoryPath(value) {
+  const raw = String(value || "").replace(/\\/g, "/").trim();
+  const parts = raw.split("/").filter(Boolean);
+  for (const part of parts) {
+    if (part === "." || part === "..") return null;
+    if (/[<>:"|?*\u0000-\u001f]/.test(part)) return null;
+    if (/[ .]$/.test(part)) return null;
+  }
+  return parts.join("/");
+}
+
+function categoryDir(paths, value) {
+  const rel = normalizeCategoryPath(value);
+  if (rel === null) return null;
+  const root = path.resolve(paths.presets);
+  const dir = rel ? path.resolve(root, ...rel.split("/")) : root;
+  if (dir !== root && !dir.toLowerCase().startsWith(root.toLowerCase() + path.sep)) return null;
+  return { rel, dir };
 }
 
 function readIndex(file) {
@@ -54,11 +86,42 @@ function isDefaultAePresetPath(file) {
   return /\/adobe after effects \d{4}\/support files\/presets\//i.test(norm(file));
 }
 
+/** 把旧 preset_categories.json 的 assignments 一次性落到真实分类文件夹。 */
+function migrateLegacyCategories(paths) {
+  const doc = presetCategories.read(paths);
+  const names = new Map((doc.categories || []).map((row) => [String(row.id || ""), String(row.name || "")]));
+  for (const [key, id] of Object.entries(doc.assignments || {})) {
+    const categoryName = names.get(String(id || ""));
+    if (!categoryName) continue;
+    let full;
+    try {
+      full = path.resolve(key);
+    } catch {
+      continue;
+    }
+    if (!fs.existsSync(full) || !isInsideLibrary(paths, full)) {
+      presetCategories.assign(paths, full, "");
+      continue;
+    }
+    const currentFolder = relativeFolder(paths.presets, path.dirname(full));
+    if (currentFolder) {
+      presetCategories.assign(paths, full, "");
+      continue;
+    }
+    const moved = movePresetToCategory(paths, full, categoryName);
+    if (!moved.ok) continue;
+    presetCategories.movePath(paths, moved.previousPath, moved.path);
+    remapPreviewReferences(paths, moved.previousPath, moved.path, path.basename(moved.path, ".ffx"));
+    presetCategories.assign(paths, moved.path, "");
+  }
+}
+
 /**
  * 列出预设库（递归：与 tools/generate_plugin_presets.ps1 的 -Recurse 保持一致）。
  * @param {ReturnType<import("./paths").createPaths>} paths
  */
 function list(paths) {
+  migrateLegacyCategories(paths);
   const index = loadPreviewIndex(paths);
   const defaultByName = new Map();
   for (const item of index.values()) {
@@ -120,6 +183,10 @@ function list(paths) {
       external: false,
       source: "",
       sourceKind: "library",
+      folderPath: extra && extra.folderPath !== undefined
+        ? String(extra.folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "")
+        : relativeFolder(paths.presets, path.dirname(full)),
+      category: "",
       ...extra,
     });
   };
@@ -164,11 +231,31 @@ function list(paths) {
   }
 
   items.sort((a, b) => a.name.localeCompare(b.name, "zh"));
+  for (const item of items) {
+    if (!item.external) {
+      const parts = String(item.folderPath || "").split("/").filter(Boolean);
+      item.category = parts.length ? parts[parts.length - 1] : "";
+    }
+  }
   previewNames.assignPresetFolders(items);
+
+  /* 文件夹分类只收录实际包含预设的文件夹；空文件夹不显示。 */
+  const folderSet = new Set();
+  for (const item of items) {
+    if (item.external) continue;
+    const parts = String(item.folderPath || "").split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i += 1) folderSet.add(parts.slice(0, i).join("/"));
+  }
+  const folders = [...folderSet].sort((a, b) => a.localeCompare(b, "zh"));
+
+  /* 直接文件系统操作后，失效收藏在扫描时清理。 */
+  presetCategories.pruneFavorites(paths, items.map((item) => item.path));
+
   return {
     folder: paths.presets,
     exists: rootExists || items.length > 0,
     externalCount: items.filter((item) => item.external).length,
+    folders,
     items,
   };
 }
@@ -243,16 +330,108 @@ function uniqueTarget(dir, fileName) {
   }
 }
 
+/** 移动库内预设到分类文件夹；空分类表示根目录。 */
+function movePresetToCategory(paths, target, categoryPathValue) {
+  const source = path.resolve(String(target || ""));
+  if (!/\.ffx$/i.test(source)) return { ok: false, reason: "not_ffx" };
+  if (!isInsideLibrary(paths, source)) return { ok: false, reason: "outside_library" };
+  let stat;
+  try {
+    stat = fs.statSync(source);
+  } catch {
+    return { ok: false, reason: "file_missing" };
+  }
+  if (!stat.isFile()) return { ok: false, reason: "not_file" };
+  const dest = categoryDir(paths, categoryPathValue);
+  if (!dest) return { ok: false, reason: "invalid_category" };
+  try {
+    fs.mkdirSync(dest.dir, { recursive: true });
+  } catch (error) {
+    return { ok: false, reason: String(error.message || error) };
+  }
+  if (path.dirname(source).toLowerCase() === dest.dir.toLowerCase()) {
+    return { ok: true, path: source, previousPath: source, categoryPath: dest.rel, unchanged: true };
+  }
+  const targetPath = uniqueTarget(dest.dir, path.basename(source));
+  try {
+    fs.renameSync(source, targetPath);
+  } catch {
+    try {
+      fs.copyFileSync(source, targetPath);
+      fs.unlinkSync(source);
+    } catch (fallbackError) {
+      return { ok: false, reason: String(fallbackError.message || fallbackError) };
+    }
+  }
+  return { ok: true, path: targetPath, previousPath: source, categoryPath: dest.rel, unchanged: false };
+}
+
+function createCategoryFolder(paths, categoryPathValue) {
+  const dest = categoryDir(paths, categoryPathValue);
+  if (!dest || !dest.rel) return { ok: false, reason: "invalid_category" };
+  try {
+    fs.mkdirSync(dest.dir, { recursive: true });
+    return { ok: true, categoryPath: dest.rel, path: dest.dir };
+  } catch (error) {
+    return { ok: false, reason: String(error.message || error) };
+  }
+}
+
+function renameCategoryFolder(paths, oldCategoryPath, newCategoryPath) {
+  const oldDir = categoryDir(paths, oldCategoryPath);
+  const newDir = categoryDir(paths, newCategoryPath);
+  if (!oldDir || !newDir || !oldDir.rel || !newDir.rel) return { ok: false, reason: "invalid_category" };
+  if (oldDir.dir.toLowerCase() === newDir.dir.toLowerCase()) {
+    return { ok: true, path: newDir.dir, previousPath: oldDir.dir, categoryPath: newDir.rel, unchanged: true };
+  }
+  if (!fs.existsSync(oldDir.dir)) return { ok: false, reason: "not_found" };
+  if (fs.existsSync(newDir.dir)) return { ok: false, reason: "already_exists" };
+  const files = [];
+  walkPresetFiles(oldDir.dir, files, 0);
+  try {
+    fs.mkdirSync(path.dirname(newDir.dir), { recursive: true });
+    fs.renameSync(oldDir.dir, newDir.dir);
+    const moves = files.map((file) => ({
+      previousPath: file,
+      path: path.join(newDir.dir, path.relative(oldDir.dir, file)),
+    }));
+    return { ok: true, path: newDir.dir, previousPath: oldDir.dir, categoryPath: newDir.rel, moves };
+  } catch (error) {
+    return { ok: false, reason: String(error.message || error) };
+  }
+}
+
+function deleteCategoryFolder(paths, categoryPathValue) {
+  const dest = categoryDir(paths, categoryPathValue);
+  if (!dest || !dest.rel) return { ok: false, reason: "invalid_category" };
+  let entries;
+  try {
+    entries = fs.readdirSync(dest.dir);
+  } catch {
+    return { ok: false, reason: "not_found" };
+  }
+  if (entries.length) return { ok: false, reason: "not_empty" };
+  try {
+    fs.rmdirSync(dest.dir);
+    return { ok: true, categoryPath: dest.rel, path: dest.dir };
+  } catch (error) {
+    return { ok: false, reason: String(error.message || error) };
+  }
+}
+
 /**
- * 把若干 .ffx 复制进预设库。
  * @returns {{imported: string[], skipped: {path: string, reason: string}[]}}
  */
-function importFiles(files, paths) {
+function importFiles(files, paths, categoryPathValue = "") {
   const imported = [];
   const skipped = [];
+  const dest = categoryDir(paths, categoryPathValue);
+  if (!dest) return { imported, skipped: [{ path: "", reason: "invalid_category" }] };
 
-  if (!fs.existsSync(paths.presets)) {
-    fs.mkdirSync(paths.presets, { recursive: true });
+  try {
+    fs.mkdirSync(dest.dir, { recursive: true });
+  } catch (error) {
+    return { imported, skipped: [{ path: "", reason: String(error.message || error) }] };
   }
 
   for (const file of files || []) {
@@ -273,7 +452,7 @@ function importFiles(files, paths) {
       continue;
     }
 
-    const target = uniqueTarget(paths.presets, path.basename(from));
+    const target = uniqueTarget(dest.dir, path.basename(from));
     try {
       fs.copyFileSync(from, target);
       imported.push(target);
@@ -495,6 +674,11 @@ module.exports = {
   clearPreview,
   loadPreviewIndex,
   uniqueTarget,
+  movePresetToCategory,
+  createCategoryFolder,
+  renameCategoryFolder,
+  deleteCategoryFolder,
+  normalizeCategoryPath,
   isInsideLibrary,
   resolveSelection,
   norm,

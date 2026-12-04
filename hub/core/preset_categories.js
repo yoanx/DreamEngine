@@ -128,6 +128,20 @@ function movePath(paths, from, to) {
   return { ok: true, doc };
 }
 
+function pruneFavorites(paths, validPaths) {
+  const doc = read(paths);
+  const valid = new Set((validPaths || []).map(pathKey));
+  let changed = false;
+  for (const key of Object.keys(doc.favorites)) {
+    if (!valid.has(key)) {
+      delete doc.favorites[key];
+      changed = true;
+    }
+  }
+  if (changed) write(paths, doc);
+  return { doc, changed };
+}
+
 module.exports = {
   read,
   create,
@@ -137,4 +151,5 @@ module.exports = {
   toggleFavorite,
   movePath,
   pathKey,
+  pruneFavorites,
 };

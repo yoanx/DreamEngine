@@ -748,6 +748,42 @@ var AEV_Presets = (function () {
 
     /** 预设的显示名：AE 返回的文件名是 URL 编码的（"%E5%A4%9C%E8%A7%86"），
      *  不解码的话面板上就是一串百分号。 */
+    /** 预设根目录内的相对文件夹路径。 */
+    function relativeFolder(root, folderPath) {
+        var rootText = String(root && root.fsName || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        var folderText = String(folderPath || "").replace(/\\/g, "/").replace(/\/+$/, "");
+        if (!rootText || folderText === rootText) return "";
+        if (folderText.indexOf(rootText + "/") !== 0) return "";
+        return folderText.substring(rootText.length + 1);
+    }
+
+    function normalizeCategoryPath(value) {
+        var parts = String(value || "").replace(/\\/g, "/").split("/");
+        var out = [];
+        for (var i = 0; i < parts.length; i++) {
+            var part = String(parts[i] || "").replace(/^\s+|\s+$/g, "");
+            if (!part) continue;
+            if (part === "." || part === "..") return null;
+            if (/[<>:"|?*\u0000-\u001f]/.test(part)) return null;
+            if (/[ .]$/.test(part)) return null;
+            out.push(part);
+        }
+        return out.join("/");
+    }
+
+    function ensureCategoryFolder(root, categoryPath) {
+        var rel = normalizeCategoryPath(categoryPath);
+        if (rel === null) return null;
+        var current = root;
+        var parts = rel ? rel.split("/") : [];
+        for (var i = 0; i < parts.length; i++) {
+            var next = new Folder(current.fsName + "/" + parts[i]);
+            if (!next.exists && !next.create()) return null;
+            current = next;
+        }
+        return current;
+    }
+
     function displayName(name) {
         var text = String(name || "");
         try {
@@ -808,7 +844,8 @@ var AEV_Presets = (function () {
 
         for (var i = 0; i < found.length; i++) {
             var item = found[i];
-            add(item.path, item.name, categoryOf(item.folder), "", "library", false);
+            add(item.path, item.name, categoryOf(item.folder), "", "library", false,
+                relativeFolder(dir, item.folder));
         }
 
         var catalog = readExternalCatalog();
@@ -867,6 +904,71 @@ var AEV_Presets = (function () {
         contextJson: contextJson,
         libraryJson: libraryJson,
         deleteJson: deleteJson,
+        createCategoryJson: function(categoryPath) {
+            var root = libraryDir();
+            var folder = ensureCategoryFolder(root, categoryPath);
+            if (!folder) return result("error", [["reason", "invalid_category"]]);
+            return result("ok", [["path", String(folder.fsName)]]);
+        },
+        moveToCategoryJson: function(pathText, categoryPath) {
+            var file = new File(String(pathText || ""));
+            if (!file.exists || !isPresetFile(file.name)) return result("error", [["reason", "not_preset"]]);
+            var root = libraryDir();
+            var rootText = String(root.fsName || "").replace(/\\/g, "/").toLowerCase();
+            var fileText = String(file.fsName || "").replace(/\\/g, "/").toLowerCase();
+            if (fileText.indexOf(rootText + "/") !== 0) return result("error", [["reason", "outside_library"]]);
+            var folder = ensureCategoryFolder(root, categoryPath);
+            if (!folder) return result("error", [["reason", "invalid_category"]]);
+            if (String(file.parent.fsName || "").toLowerCase() === String(folder.fsName || "").toLowerCase()) {
+                return result("ok", [["path", String(file.fsName)], ["unchanged", "1"]]);
+            }
+            var target = new File(folder.fsName + "/" + file.name);
+            var targetPath = target.fsName;
+            if (target.exists) {
+                var base = String(file.name).replace(/\.ffx$/i, "");
+                var n = 1;
+                do {
+                    targetPath = folder.fsName + "/" + base + "_" + n + ".ffx";
+                    target = new File(targetPath);
+                    n++;
+                } while (target.exists);
+            }
+            var moved = false;
+            try { moved = file.rename(targetPath); } catch (eMove) { moved = false; }
+            if (!moved) {
+                try {
+                    moved = file.copy(targetPath);
+                    if (moved) file.remove();
+                } catch (eCopy) { moved = false; }
+            }
+            if (!moved || !target.exists) return result("error", [["reason", "move_failed"]]);
+            return result("ok", [["path", String(target.fsName)], ["previousPath", String(file.fsName)]]);
+        },
+        renameCategoryJson: function(oldPath, newPath) {
+            var root = libraryDir();
+            var oldFolder = ensureCategoryFolder(root, oldPath);
+            var newFolder = ensureCategoryFolder(root, newPath);
+            if (!oldFolder || !newFolder || !oldPath || !newPath) return result("error", [["reason", "invalid_category"]]);
+            if (String(oldFolder.fsName).toLowerCase() === String(newFolder.fsName).toLowerCase()) {
+                return result("ok", [["path", String(newFolder.fsName)], ["unchanged", "1"]]);
+            }
+            if (newFolder.exists) return result("error", [["reason", "already_exists"]]);
+            var renamed = false;
+            try { renamed = oldFolder.rename(newFolder.fsName); } catch (eRename) { renamed = false; }
+            if (!renamed || !newFolder.exists) return result("error", [["reason", "rename_failed"]]);
+            return result("ok", [["path", String(newFolder.fsName)]]);
+        },
+        deleteCategoryJson: function(categoryPath) {
+            var root = libraryDir();
+            var folder = ensureCategoryFolder(root, categoryPath);
+            if (!folder || !categoryPath) return result("error", [["reason", "invalid_category"]]);
+            var entries = [];
+            try { entries = folder.getFiles(); } catch (eEntries) {}
+            if (entries.length) return result("error", [["reason", "not_empty"]]);
+            var removed = false;
+            try { removed = folder.remove(); } catch (eRemove) { removed = false; }
+            return removed ? result("ok", [["path", String(folder.fsName)]]) : result("error", [["reason", "remove_failed"]]);
+        },
         libraryDir: libraryDir,
         isPresetFile: isPresetFile,
         categoryOf: categoryOf,

@@ -1268,6 +1268,27 @@ var AEV_Library = (function () {
     return String((state.presetOrganizer.assignments || {})[key] || "");
   }
 
+  function libraryFolderPaths() {
+    var folders = {};
+    for (var i = 0; i < state.presets.length; i++) {
+      if (state.presets[i].external) continue;
+      var folder = presetFolderPath(state.presets[i]);
+      if (!folder) continue;
+      var parts = folder.split("/");
+      for (var p = 1; p <= parts.length; p++) {
+        folders[parts.slice(0, p).join("/")] = true;
+      }
+    }
+    var out = [];
+    for (var key in folders) {
+      if (folders.hasOwnProperty(key)) out.push(key);
+    }
+    out.sort(function (a, b) {
+      return a.localeCompare(b, state.lang === "zh" ? "zh-Hans-CN" : "en");
+    });
+    return out;
+  }
+
   function loadPresetOrganizer(done) {
     engine("AEV_PresetCategories.loadJson()", function (result) {
       var data = parseEngineResult(result);
@@ -1312,6 +1333,18 @@ var AEV_Library = (function () {
     });
   }
 
+  function prunePresetFavorites(done) {
+    var paths = [];
+    for (var i = 0; i < state.presets.length; i++) {
+      if (state.presets[i] && state.presets[i].path) paths.push(state.presets[i].path);
+    }
+    engine("AEV_PresetCategories.pruneFavoritesJson(" + JSON.stringify(paths) + ")", function (result) {
+      var data = parseEngineResult(result);
+      if (data && data.status !== "error") updatePresetOrganizer(data);
+      if (done) done();
+    });
+  }
+
   /** 载入用户自建的预设库（我的文档/DreamEngine/presets） */
   function loadPresetLibrary(done, skipRender) {
     if (!state.extensionPath) {
@@ -1331,9 +1364,11 @@ var AEV_Library = (function () {
         }
         state.presets = data.items || [];
         state.presetFolder = data.folder || "";
-        loadPresetIndex(function () {
-          if (!skipRender || state.view === "presets") renderPresetList();
-          if (done) done();
+        prunePresetFavorites(function () {
+          loadPresetIndex(function () {
+            if (!skipRender || state.view === "presets") renderPresetList();
+            if (done) done();
+          });
         });
       });
     });
@@ -1379,10 +1414,13 @@ var AEV_Library = (function () {
     var visible = [];
     for (var v = 0; v < base.length; v++) {
       var presetItem = base[v];
-      var categoryId = presetCategoryFor(presetItem.path);
+      var folderPath = presetFolderPath(presetItem);
       if (state.presetCategory === "__uncategorized__") {
+        if (presetItem.external || folderPath) continue;
+      } else if (state.presetCategory.indexOf("folder:") === 0) {
         if (presetItem.external) continue;
-        if (categoryId) continue;
+        var wantFolder = state.presetCategory.slice(7);
+        if (folderPath !== wantFolder && folderPath.indexOf(wantFolder + "/") !== 0) continue;
       } else if (state.presetCategory.indexOf("ae:") === 0) {
         var aeKey = state.presetCategory.substring(3);
         if (aeKey === "用户预设" || aeKey.indexOf("用户预设:") === 0) {
@@ -1397,7 +1435,7 @@ var AEV_Library = (function () {
           continue;
         }
       } else if (state.presetCategory !== "all") {
-        if (presetItem.external || categoryId !== state.presetCategory) continue;
+        continue;
       }
       if (state.presetFavoritesOnly && !isFavorite("presets", presetItem.path)) continue;
       visible.push(presetItem);
@@ -1613,11 +1651,11 @@ var AEV_Library = (function () {
   }
 
   function presetCategoryLabel(item) {
-    var id = presetCategoryFor(item.path);
-    if (!id) return "";
-    var rows = presetCategories();
-    for (var i = 0; i < rows.length; i++) {
-      if (rows[i].id === id) return rows[i].name;
+    if (item && !item.external) {
+      var folder = presetFolderPath(item);
+      if (!folder) return "";
+      var parts = folder.split("/");
+      return parts[parts.length - 1];
     }
     return "";
   }
@@ -1626,14 +1664,13 @@ var AEV_Library = (function () {
     var list = byId("presetCategories");
     if (!list) return;
     list.textContent = "";
-    var categories = presetCategories();
     var favoriteCount = 0;
     var uncategorized = 0;
-    var counts = {};
     var aeCounts = {};
     var userTotal = 0;
     var userLabel = "用户预设";
     var userFolders = {};
+    var libraryFolders = {};
     for (var i = 0; i < items.length; i++) {
       if (isFavorite("presets", items[i].path)) favoriteCount++;
       if (items[i].external) {
@@ -1654,9 +1691,16 @@ var AEV_Library = (function () {
         aeCounts[source] = (aeCounts[source] || 0) + 1;
         continue;
       }
-      var categoryId = presetCategoryFor(items[i].path);
-      if (!categoryId) uncategorized++;
-      else counts[categoryId] = (counts[categoryId] || 0) + 1;
+      var localFolder = presetFolderPath(items[i]);
+      if (!localFolder) {
+        uncategorized++;
+        continue;
+      }
+      var localParts = localFolder.split("/");
+      for (var li = 1; li <= localParts.length; li++) {
+        var localKey = localParts.slice(0, li).join("/");
+        libraryFolders[localKey] = (libraryFolders[localKey] || 0) + 1;
+      }
     }
 
     list.appendChild(presetSidebarRow(
@@ -1668,15 +1712,46 @@ var AEV_Library = (function () {
     list.appendChild(presetSidebarRow(
       "__uncategorized__", L("preset.uncategorized"), uncategorized, false
     ));
-    for (var c = 0; c < categories.length; c++) {
-      list.appendChild(presetSidebarRow(
-        categories[c].id,
-        categories[c].name,
-        counts[categories[c].id] || 0,
-        false,
-        categories[c]
-      ));
+
+    var libraryKeys = [];
+    for (var lk in libraryFolders) {
+      if (libraryFolders.hasOwnProperty(lk)) libraryKeys.push(lk);
     }
+    libraryKeys.sort(function (a, b) {
+      return a.localeCompare(b, state.lang === "zh" ? "zh-Hans-CN" : "en");
+    });
+    if (libraryKeys.length) {
+      var libraryTitle = document.createElement("li");
+      libraryTitle.className = "sidebar-group-title";
+      libraryTitle.textContent = state.lang === "zh" ? "我的分类" : "My categories";
+      list.appendChild(libraryTitle);
+      for (var lc = 0; lc < libraryKeys.length; lc++) {
+        var localFolderKey = libraryKeys[lc];
+        if (presetFolderHidden(localFolderKey)) continue;
+        var localNameParts = localFolderKey.split("/");
+        var localHasChildren = false;
+        for (var lc2 = 0; lc2 < libraryKeys.length; lc2++) {
+          if (libraryKeys[lc2].indexOf(localFolderKey + "/") === 0) {
+            localHasChildren = true;
+            break;
+          }
+        }
+        var localCategory = {
+          id: "folder:" + localFolderKey,
+          name: localNameParts[localNameParts.length - 1],
+          path: localFolderKey
+        };
+        list.appendChild(presetFolderRow(
+          localCategory.id,
+          localCategory.name,
+          libraryFolders[localFolderKey],
+          localNameParts.length,
+          { path: localFolderKey, hasChildren: localHasChildren, collapsed: !!state.presetFolderCollapsed[localFolderKey] },
+          localCategory
+        ));
+      }
+    }
+
     var aeSources = [];
     for (var sourceName in aeCounts) {
       if (aeCounts.hasOwnProperty(sourceName)) aeSources.push(sourceName);
@@ -1699,7 +1774,6 @@ var AEV_Library = (function () {
         ));
       }
       if (userTotal) {
-        /* 用户预设按文件夹分层：每级目录一行，计数含子目录；带箭头可收起 */
         var userRoot = "用户预设";
         var userRootCollapsed = !!state.presetFolderCollapsed[userRoot];
         var folderKeys = [];
@@ -1742,7 +1816,7 @@ var AEV_Library = (function () {
   }
 
   /** 用户预设的文件夹行：带展开/收起箭头，按层级缩进 */
-  function presetFolderRow(id, label, count, depth, folder) {
+  function presetFolderRow(id, label, count, depth, folder, category) {
     var li = document.createElement("li");
     var button = document.createElement("button");
     button.type = "button";
@@ -1771,6 +1845,13 @@ var AEV_Library = (function () {
       state.presetCategory = id;
       renderPresetList();
     });
+    if (category) {
+      button.title = label;
+      button.addEventListener("contextmenu", function (event) {
+        event.preventDefault();
+        openPresetCategoryAdminMenu(category, event.clientX, event.clientY);
+      });
+    }
     li.appendChild(button);
     return li;
   }
@@ -1852,30 +1933,31 @@ var AEV_Library = (function () {
     if (!menu) return;
     menu.textContent = "";
     menu.appendChild(menuTitle(L("preset.moveCategory")));
-    var current = presetCategoryFor(item.path);
-    menu.appendChild(menuButton(L("preset.uncategorized"), !current, false, function () {
+    var current = presetFolderPath(item);
+    function moveTo(folder) {
       engine(
-        "AEV_PresetCategories.assignJson(" + JSON.stringify(item.path) + ',"")',
+        "AEV_Presets.moveToCategoryJson(" + JSON.stringify(item.path) + "," + JSON.stringify(folder) + ")",
         function (result) {
-          updatePresetOrganizer(parseEngineResult(result));
-          renderPresetList();
+          var data = parseEngineResult(result);
+          if (!data || data.status === "error") {
+            setStatus(L("preset.categoryMoveFailed", [data && data.reason ? data.reason : L("msg.unknown")]), true);
+            return;
+          }
+          loadPresetLibrary();
         }
       );
+    }
+    menu.appendChild(menuButton(L("preset.uncategorized"), !current, false, function () {
+      moveTo("");
     }));
-    var categories = presetCategories();
-    for (var i = 0; i < categories.length; i++) {
-      (function (category) {
-        menu.appendChild(menuButton(category.name, current === category.id, false, function () {
-          engine(
-            "AEV_PresetCategories.assignJson(" +
-              JSON.stringify(item.path) + "," + JSON.stringify(category.id) + ")",
-            function (result) {
-              updatePresetOrganizer(parseEngineResult(result));
-              renderPresetList();
-            }
-          );
+    var folders = libraryFolderPaths();
+    for (var i = 0; i < folders.length; i++) {
+      (function (folder) {
+        var parts = folder.split("/");
+        menu.appendChild(menuButton(parts[parts.length - 1], current === folder, false, function () {
+          moveTo(folder);
         }));
-      })(categories[i]);
+      })(folders[i]);
     }
     showPresetCategoryMenu(x, y);
   }
@@ -1890,14 +1972,21 @@ var AEV_Library = (function () {
     }));
     menu.appendChild(menuButton(L("preset.deleteCategory"), false, true, function () {
       engine(
-        "AEV_PresetCategories.deleteJson(" + JSON.stringify(category.id) + ")",
+        "AEV_Presets.deleteCategoryJson(" + JSON.stringify(category.path || "") + ")",
         function (result) {
           var data = parseEngineResult(result);
-          if (!data || data.status === "error") return;
-          updatePresetOrganizer(data);
+          if (!data || data.status === "error") {
+            setStatus(
+              data && data.reason === "not_empty"
+                ? L("preset.categoryNotEmpty")
+                : L("preset.categoryDeleteFailed", [data && data.reason ? data.reason : L("msg.unknown")]),
+              true
+            );
+            return;
+          }
           if (state.presetCategory === category.id) state.presetCategory = "all";
           setStatus(L("preset.categoryDeleted"), false);
-          renderPresetList();
+          loadPresetLibrary();
         }
       );
     }));
@@ -1931,23 +2020,24 @@ var AEV_Library = (function () {
     var name = String(input.value || "").replace(/^\s+|\s+$/g, "");
     if (!name) return;
     var rename = state.presetEditorMode === "rename";
+    var oldPath = rename ? String(state.presetEditingId || "").replace(/^folder:/, "") : "";
     var expr = rename
-      ? "AEV_PresetCategories.renameJson(" +
-        JSON.stringify(state.presetEditingId) + "," + JSON.stringify(name) + ")"
-      : "AEV_PresetCategories.createJson(" + JSON.stringify(name) + ")";
+      ? "AEV_Presets.renameCategoryJson(" +
+        JSON.stringify(oldPath) + "," + JSON.stringify(name) + ")"
+      : "AEV_Presets.createCategoryJson(" + JSON.stringify(name) + ")";
     engine(expr, function (result) {
       var data = parseEngineResult(result);
       if (!data || data.status === "error") {
-        setStatus(L("preset.categoryExists"), true);
+        var reason = data && data.reason;
+        setStatus(reason === "already_exists" ? L("preset.categoryExists") : L("preset.categoryCreateFailed", [reason || L("msg.unknown")]), true);
         return;
       }
-      updatePresetOrganizer(data);
       closePresetCategoryEditor();
       setStatus(
         rename ? L("preset.categoryRenamed") : L("preset.categoryCreated", [name]),
         false
       );
-      renderPresetList();
+      loadPresetLibrary();
     });
   }
 

@@ -47,7 +47,7 @@
         </div>
         <ul class="category-list" id="categoryList"></ul>
         <form class="category-editor" id="categoryEditor" hidden>
-          <input id="categoryName" type="text" maxlength="24" autocomplete="off" placeholder="分类名称">
+          <input id="categoryName" type="text" maxlength="120" autocomplete="off" placeholder="分类名称">
           <button type="submit" title="保存">✓</button>
           <button id="categoryCancel" type="button" title="取消">×</button>
         </form>
@@ -64,6 +64,14 @@
           <button class="btn" id="btnRenderSelected" disabled title="只渲染已勾选的预设">渲染所选 (0)</button>
           <input class="search" id="search" type="search" placeholder="搜索预设…" spellcheck="false">
           <span class="spacer"></span>
+          <button class="tool-icon" id="btnPresetPackageImport" type="button"
+                  title="导入别人分享的预设包；同名预设会自动加序号" aria-label="导入预设包">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
+          </button>
+          <button class="tool-icon" id="btnPresetPackageExport" type="button" disabled
+                  title="导出已勾选的预设及其预览" aria-label="导出预设包">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
+          </button>
           <button class="tool-icon" id="btnRefresh" type="button" title="刷新预设库" aria-label="刷新预设库">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
           </button>
@@ -556,7 +564,7 @@
         <img class="about-logo" src="brand-mark.png" alt="">
         <div>
           <h2 id="aboutTitle">DreamEngine</h2>
-          <span class="about-version" id="aboutVersion">v0.3.4</span>
+          <span class="about-version" id="aboutVersion">v0.3.5</span>
         </div>
       </div>
       <button class="icon-btn about-close" id="aboutClose" type="button"
@@ -572,7 +580,7 @@
     <section class="about-update" id="aboutUpdate" aria-live="polite">
       <div class="about-update-copy">
         <strong>检查更新</strong>
-        <small id="aboutUpdateStatus">当前版本 v0.3.4</small>
+        <small id="aboutUpdateStatus">当前版本 v0.3.5</small>
       </div>
       <button class="btn ghost about-update-btn" id="aboutCheckUpdate" type="button">
         检查更新

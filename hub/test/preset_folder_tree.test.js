@@ -37,6 +37,19 @@ test("AE 用户预设保留相对文件夹路径，供侧栏分层", () => {
   assert.equal(install.folderPath, "Backgrounds");
 });
 
+test("本地预设分类来自文件夹树", () => {
+  const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8");
+  const library = fs.readFileSync(path.join(__dirname, "..", "..", "cep", "com.dreamengine.panel", "js", "library.js"), "utf8");
+  const engine = fs.readFileSync(path.join(__dirname, "..", "..", "cep", "com.dreamengine.panel", "engine", "presets.jsx"), "utf8");
+  assert.match(app, /function folderCategoryId/);
+  assert.match(app, /presetFolderCategories/);
+  assert.match(library, /function libraryFolderPaths/);
+  assert.match(library, /AEV_Presets\.moveToCategoryJson/);
+  assert.match(engine, /createCategoryJson/);
+  assert.match(engine, /moveToCategoryJson/);
+  assert.match(engine, /deleteCategoryJson/);
+});
+
 test("Hub 侧栏把用户预设按文件夹层级展示", () => {
   const app = fs.readFileSync(path.join(__dirname, "..", "renderer", "app.js"), "utf8");
   assert.match(app, /function presetFolderPath/);

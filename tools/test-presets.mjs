@@ -391,10 +391,14 @@ test("AE 预设长按删除只允许操作预设库内的 .ffx", () => {
   assert.match(css, /\.preset-delete-dialog\s*\{[^}]*position:\s*fixed/s);
 });
 
-test("预设单击或双击只应用一次", () => {
+test("预设通过双击应用且不会重复触发", () => {
   const lib = codeOf(read("cep/com.dreamengine.panel/js/library.js"));
-  assert.match(lib, /if \(event\.detail > 1\)/);
+  assert.match(lib, /addEventListener\("dblclick"/);
   assert.match(lib, /event\.preventDefault\(\);/);
+  const clickAt = lib.indexOf('button.addEventListener("click"');
+  const dblclickAt = lib.indexOf('button.addEventListener("dblclick"', clickAt);
+  assert.ok(clickAt >= 0 && dblclickAt > clickAt);
+  assert.doesNotMatch(lib.slice(clickAt, dblclickAt), /applyPreset\(item\)/);
 });
 
 /* ---------- 预设预览生成（静态 / 关键帧区间 / 用户背景） ---------- */

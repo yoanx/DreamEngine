@@ -198,6 +198,29 @@ var AEV_PresetCategories = (function () {
         return docJson(writeDoc(doc));
     }
 
+    function pruneFavoritesJson(pathsJson) {
+        var doc = readDoc();
+        var valid = {};
+        var incoming;
+        try {
+            incoming = eval("(" + String(pathsJson || "[]") + ")");
+        } catch (e) {
+            return '{"status":"error","reason":"bad_json"}';
+        }
+        if (incoming instanceof Array) {
+            for (var i = 0; i < incoming.length; i++) {
+                var key = pathKey(incoming[i]);
+                if (key) valid[key] = true;
+            }
+        }
+        for (var favorite in doc.favorites) {
+            if (doc.favorites.hasOwnProperty(favorite) && !valid[favorite]) {
+                delete doc.favorites[favorite];
+            }
+        }
+        return docJson(writeDoc(doc));
+    }
+
     return {
         loadJson: loadJson,
         importJson: importJson,
@@ -207,6 +230,7 @@ var AEV_PresetCategories = (function () {
         assignJson: assignJson,
         toggleFavoriteJson: toggleFavoriteJson,
         importFavoritesJson: importFavoritesJson,
+        pruneFavoritesJson: pruneFavoritesJson,
         pathKey: pathKey
     };
 })();

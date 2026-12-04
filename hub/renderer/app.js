@@ -45,10 +45,12 @@ const state = {
   presetHoldTimer: null,
   presetHoverStop: null,
   presetDeletePath: "",
+  presetDeletePaths: [],
   presetDeleteName: "",
   presetRenamePath: "",
   presetOrganizer: { categories: [], assignments: {}, favorites: {} },
   presetCatalog: null,
+  presetFolders: [],
   presetSyncing: false,
   presetCategory: "all",
   /* 用户预设文件夹树的展开状态：path -> true 表示已收起 */
@@ -264,6 +266,26 @@ function categories() {
   return state.presetOrganizer.categories || [];
 }
 
+function folderCategoryId(folderPath) {
+  const path = String(folderPath || "").replace(/\\/g, "/").replace(/^\/+|\/+$/g, "");
+  return path ? "folder:" + path : "";
+}
+
+function folderPathFromId(id) {
+  return String(id || "").startsWith("folder:") ? String(id).slice(7) : "";
+}
+
+function localPresetFolder(item) {
+  return item && !item.external ? presetFolderPath(item) : "";
+}
+
+function presetFolderCategories() {
+  return Array.isArray(state.presetFolders) ? state.presetFolders : [];
+}
+
+function selectedPresetCategoryPath() {
+  return folderPathFromId(state.presetCategory);
+}
 function categoryFor(target) {
   return String((state.presetOrganizer.assignments || {})[pathKey(target)] || "");
 }
@@ -303,6 +325,13 @@ function presetFolderHidden(folder) {
 
 /** 卡片上的来源标签：用户预设显示末级文件夹，悬停显示完整层级 */
 function presetSourceLabel(item, full) {
+  if (!item.external) {
+    const folder = localPresetFolder(item);
+    if (!folder) return "未分类";
+    if (full) return folder;
+    const parts = folder.split("/").filter(Boolean);
+    return parts[parts.length - 1];
+  }
   if (isUserPreset(item)) {
     const folder = presetFolderPath(item);
     if (!folder) return "用户预设";
@@ -319,6 +348,7 @@ function renderCategories() {
   const counts = { favorite: 0, all: state.presets.length, uncategorized: 0 };
   const aeCounts = {};
   const userFolders = new Map();
+  const libraryFolders = new Map();
   let userTotal = 0;
   for (const item of state.presets) {
     if (isPresetFavorite(item.path)) counts.favorite++;
@@ -339,25 +369,48 @@ function renderCategories() {
       aeCounts[source] = (aeCounts[source] || 0) + 1;
       continue;
     }
-    const id = categoryFor(item.path);
-    if (!id) counts.uncategorized++;
-    else counts[id] = (counts[id] || 0) + 1;
+    const folder = localPresetFolder(item);
+    if (!folder) {
+      counts.uncategorized++;
+      continue;
+    }
+    const parts = folder.split("/").filter(Boolean);
+    for (let i = 1; i <= parts.length; i++) {
+      const key = parts.slice(0, i).join("/");
+      libraryFolders.set(key, (libraryFolders.get(key) || 0) + 1);
+    }
   }
+
   list.textContent = "";
   list.appendChild(categoryRow("__favorites__", "收藏", counts.favorite));
   list.appendChild(categoryRow("all", "全部预设", counts.all));
   list.appendChild(categoryRow("__uncategorized__", "未分类", counts.uncategorized));
-  if (categories().length) {
+
+  if (libraryFolders.size) {
     list.appendChild(sidebarGroupTitle("我的分类"));
+    const folders = [...libraryFolders.keys()].sort((a, b) => a.localeCompare(b, "zh"));
+    for (const folder of folders) {
+      if (presetFolderHidden(folder)) continue;
+      const parts = folder.split("/").filter(Boolean);
+      const hasChildren = folders.some((key) => key.indexOf(folder + "/") === 0);
+      const category = {
+        id: folderCategoryId(folder),
+        name: parts[parts.length - 1],
+        path: folder,
+      };
+      const row = categoryRow(category.id, category.name, libraryFolders.get(folder), parts.length, {
+        path: folder,
+        hasChildren,
+        collapsed: !!state.presetFolderCollapsed[folder],
+      });
+      row.querySelector("button").addEventListener("contextmenu", (event) => {
+        event.preventDefault();
+        openCategoryAdminMenu(category, event.clientX, event.clientY);
+      });
+      list.appendChild(row);
+    }
   }
-  for (const category of categories()) {
-    const row = categoryRow(category.id, category.name, counts[category.id] || 0);
-    row.querySelector("button").addEventListener("contextmenu", (event) => {
-      event.preventDefault();
-      openCategoryAdminMenu(category, event.clientX, event.clientY);
-    });
-    list.appendChild(row);
-  }
+
   const aeSources = Object.keys(aeCounts).sort(
     (a, b) => aeCounts[b] - aeCounts[a] || a.localeCompare(b, "zh"),
   );
@@ -377,7 +430,6 @@ function renderCategories() {
         }),
       );
       if (!rootCollapsed) {
-        /* 用户预设按文件夹分层：每级目录一行，计数含子目录；带箭头可收起 */
         const folders = [...userFolders.keys()].sort((a, b) => a.localeCompare(b, "zh"));
         for (const folder of folders) {
           if (presetFolderHidden(folder)) continue;
@@ -395,7 +447,6 @@ function renderCategories() {
     }
   }
 }
-
 function sidebarGroupTitle(label) {
   const li = document.createElement("li");
   li.className = "sidebar-group-title";
@@ -601,11 +652,12 @@ function openCategoryMenu(item, x, y) {
   const menu = $("categoryMenu");
   menu.textContent = "";
   menu.appendChild(menuTitle("移动到分类"));
-  const current = categoryFor(item.path);
+  const current = localPresetFolder(item);
   menu.appendChild(menuButton("未分类", !current, false, () => assignCategory(item, "")));
-  for (const category of categories()) {
-    menu.appendChild(menuButton(category.name, current === category.id, false, () =>
-      assignCategory(item, category.id),
+  for (const folder of presetFolderCategories()) {
+    const label = folder.split("/").filter(Boolean).pop();
+    menu.appendChild(menuButton(label, current === folder, false, () =>
+      assignCategory(item, folderCategoryId(folder)),
     ));
   }
   showCategoryMenu(x, y);
@@ -637,11 +689,12 @@ function openPresetMenu(item, x, y) {
     separator.className = "preset-category-menu-separator";
     menu.appendChild(separator);
     menu.appendChild(menuTitle("移动到分类"));
-    const current = categoryFor(item.path);
+    const current = localPresetFolder(item);
     menu.appendChild(menuButton("未分类", !current, false, () => assignCategory(item, "")));
-    for (const category of categories()) {
-      menu.appendChild(menuButton(category.name, current === category.id, false, () =>
-        assignCategory(item, category.id),
+    for (const folder of presetFolderCategories()) {
+      const label = folder.split("/").filter(Boolean).pop();
+      menu.appendChild(menuButton(label, current === folder, false, () =>
+        assignCategory(item, folderCategoryId(folder)),
       ));
     }
   }
@@ -682,20 +735,29 @@ async function saveCategory(event) {
       ? await window.hub.renamePresetCategory(state.categoryEditingId, name)
       : await window.hub.createPresetCategory(name);
   if (!result.ok) {
-    setStatus("分类名称已存在", true);
+    const messages = {
+      already_exists: "分类名称已存在",
+      invalid_category: "分类名称无效",
+      not_found: "分类不存在",
+    };
+    setStatus(messages[result.reason] || "分类操作失败：" + (result.reason || "未知原因"), true);
     return;
   }
-  state.presetOrganizer = result.doc;
+  const renaming = state.categoryEditorMode === "rename";
   closeCategoryEditor();
-  setStatus(state.categoryEditorMode === "rename" ? "分类已重命名" : "已新建分类");
-  renderPresets();
+  await loadPresets();
+  setStatus(renaming ? "分类已重命名" : "已新建分类");
 }
 
 async function assignCategory(item, id) {
   const result = await window.hub.assignPresetCategory(item.path, id);
-  if (!result.ok) return;
-  state.presetOrganizer = result.doc;
-  renderPresets();
+  if (!result.ok) {
+    setStatus("移动预设失败：" + (result.reason || "未知原因"), true);
+    return;
+  }
+  if (result.doc) state.presetOrganizer = result.doc;
+  await loadPresets();
+  setStatus(id ? "已移动到分类" : "已移动到未分类");
 }
 
 async function togglePresetFavorite(item) {
@@ -719,11 +781,18 @@ async function clearPresetRender(item) {
 
 async function deleteCategory(category) {
   const result = await window.hub.deletePresetCategory(category.id);
-  if (!result.ok) return;
-  state.presetOrganizer = result.doc;
+  if (!result.ok) {
+    setStatus(
+      result.reason === "not_empty"
+        ? "分类文件夹内还有预设，请先移动或删除其中的预设"
+        : "删除分类失败：" + (result.reason || "未知原因"),
+      true,
+    );
+    return;
+  }
   if (state.presetCategory === category.id) state.presetCategory = "all";
+  await loadPresets();
   setStatus(`已删除分类「${category.name}」`);
-  renderPresets();
 }
 
 async function loadPresetCategories() {
@@ -769,18 +838,21 @@ function visiblePresets() {
   const query = state.query.trim().toLowerCase();
   return state.presets.filter((item) => {
     if (query) {
-      const haystack = [item.name, item.fileName, item.source, item.path]
+      const haystack = [item.name, item.fileName, item.source, item.path, localPresetFolder(item)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
       if (!haystack.includes(query)) return false;
     }
-    const cat = categoryFor(item.path);
-    if (state.presetCategory === "__favorites__") {
-      return isPresetFavorite(item.path);
-    }
+    if (state.presetCategory === "__favorites__") return isPresetFavorite(item.path);
     if (state.presetCategory === "__uncategorized__") {
-      return !item.external && !cat;
+      return !item.external && !localPresetFolder(item);
+    }
+    if (state.presetCategory.startsWith("folder:")) {
+      if (item.external) return false;
+      const want = folderPathFromId(state.presetCategory);
+      const folder = localPresetFolder(item);
+      return !!want && (folder === want || folder.indexOf(want + "/") === 0);
     }
     if (state.presetCategory.startsWith("ae:")) {
       if (!item.external) return false;
@@ -796,13 +868,9 @@ function visiblePresets() {
       }
       return (item.source || "AE 内置") === key;
     }
-    if (state.presetCategory !== "all") {
-      return !item.external && cat === state.presetCategory;
-    }
-    return true;
+    return state.presetCategory === "all";
   });
 }
-
 function renderPresets() {
   const grid = $("grid");
   if (state.presetHoverStop) state.presetHoverStop();
@@ -866,10 +934,14 @@ function renderPresets() {
 
     const category = document.createElement("div");
     category.className = "card-category";
-    category.textContent = item.external
-      ? `AE ${state.presetCatalog && state.presetCatalog.aeMajor ? state.presetCatalog.aeMajor : ""} · ${presetSourceLabel(item)}`
-      : categoryLabel(item.path) || "未分类";
-    if (item.external) category.title = presetSourceLabel(item, true);
+    if (item.external) {
+      category.textContent = `AE ${state.presetCatalog && state.presetCatalog.aeMajor ? state.presetCatalog.aeMajor : ""} · ${presetSourceLabel(item)}`;
+      category.title = presetSourceLabel(item, true);
+    } else {
+      const folder = localPresetFolder(item);
+      category.textContent = folder ? folder.split("/").pop() : "未分类";
+      category.title = folder;
+    }
 
     titleRow.appendChild(name);
     titleRow.appendChild(size);
@@ -880,7 +952,7 @@ function renderPresets() {
     if (!item.external) bindPresetLongPress(card, item);
     card.addEventListener("contextmenu", (event) => {
       event.preventDefault();
-      openPresetMenu(item, event.clientX, event.clientY);
+      openPresetContextMenu(item, event.clientX, event.clientY);
     });
     card.addEventListener("click", (event) => {
       const target = event.target;
@@ -925,6 +997,84 @@ function togglePresetSelected(item) {
   setPresetSelected(item, !isPresetSelected(item.path));
 }
 
+function selectedPresetItems() {
+  const selected = new Set(state.presetSelection.keys());
+  return state.presets.filter((item) => selected.has(pathKey(item.path)));
+}
+
+async function setPresetFavorites(items, favorite) {
+  let changed = 0;
+  for (const item of items) {
+    if (isPresetFavorite(item.path) === favorite) continue;
+    const result = await window.hub.togglePresetFavorite(item.path);
+    if (result && result.ok) changed += 1;
+  }
+  await loadPresetCategories();
+  await loadPresets({ skipSync: true });
+  setStatus(favorite ? `已收藏 ${changed} 个所选预设` : `已取消收藏 ${changed} 个所选预设`);
+}
+
+async function assignPresetsCategory(items, id) {
+  let moved = 0;
+  for (const item of items) {
+    if (item.external) continue;
+    const result = await window.hub.assignPresetCategory(item.path, id);
+    if (result && result.ok) moved += 1;
+  }
+  state.presetSelection.clear();
+  await loadPresets({ skipSync: true });
+  setStatus(moved ? "已将 " + moved + " 个预设移动到分类" : "没有可移动的预设", !moved);
+}
+
+function openPresetBulkDelete(items) {
+  const local = items.filter((item) => !item.external);
+  if (!local.length) {
+    setStatus("所选预设都是 AE 外部预设，不能删除", true);
+    return;
+  }
+  state.presetDeletePaths = local.map((item) => item.path);
+  state.presetDeleteName = "";
+  $("presetDeleteText").textContent =
+    "确定删除所选的 " + local.length + " 个预设？对应的 .ffx 文件会从预设库中移除。";
+  const confirm = $("presetDeleteConfirm");
+  confirm.disabled = false;
+  $("presetDeleteDialog").hidden = false;
+}
+
+function openPresetBulkMenu(items, x, y) {
+  const menu = $("categoryMenu");
+  menu.textContent = "";
+  menu.appendChild(menuTitle("已选 " + items.length + " 个预设"));
+  const allFavorite = items.every((item) => isPresetFavorite(item.path));
+  menu.appendChild(menuButton(allFavorite ? "取消收藏所选" : "收藏所选", false, false, () =>
+    setPresetFavorites(items, !allFavorite),
+  ));
+  menu.appendChild(menuButton("预览渲染所选", false, false, () => renderSelectedPresets()));
+  menu.appendChild(menuButton("删除所选", false, true, () => openPresetBulkDelete(items)));
+  const separator = document.createElement("div");
+  separator.className = "preset-category-menu-separator";
+  menu.appendChild(separator);
+  menu.appendChild(menuTitle("移动到分类"));
+  menu.appendChild(menuButton("未分类", false, false, () => assignPresetsCategory(items, "")));
+  for (const folder of presetFolderCategories()) {
+    const label = folder.split("/").filter(Boolean).pop();
+    menu.appendChild(menuButton(label, false, false, () =>
+      assignPresetsCategory(items, folderCategoryId(folder)),
+    ));
+  }
+  showCategoryMenu(x, y);
+}
+
+function openPresetContextMenu(item, x, y) {
+  if (!isPresetSelected(item.path)) {
+    state.presetSelection.clear();
+    setPresetSelected(item, true);
+  }
+  const items = selectedPresetItems();
+  if (items.length > 1) openPresetBulkMenu(items, x, y);
+  else openPresetMenu(item, x, y);
+}
+
 function bindPresetSelectCheckbox(thumb, item) {
   const label = document.createElement("label");
   label.className = "card-select";
@@ -952,6 +1102,8 @@ function updatePresetSelectionUI() {
   renderBtn.textContent = `预览渲染 (${count})`;
   renderBtn.disabled = count === 0 || anyJobBusy();
   $("btnClearSelection").disabled = count === 0;
+  const exportBtn = $("btnPresetPackageExport");
+  if (exportBtn) exportBtn.disabled = count === 0;
 
   for (const card of document.querySelectorAll("#grid .card")) {
     const selected = state.presetSelection.has(pathKey(card.dataset.path || ""));
@@ -1060,6 +1212,18 @@ async function loadPresets(options = {}) {
   }
   const data = await window.hub.listPresets();
   state.presets = data.items || [];
+  state.presetFolders = Array.isArray(data.folders) ? data.folders : [];
+  if (state.presetCategory.startsWith("folder:")) {
+    const wanted = folderPathFromId(state.presetCategory);
+    if (!state.presetFolders.includes(wanted)) state.presetCategory = "all";
+  } else if (
+    state.presetCategory !== "all" &&
+    state.presetCategory !== "__favorites__" &&
+    state.presetCategory !== "__uncategorized__" &&
+    !state.presetCategory.startsWith("ae:")
+  ) {
+    state.presetCategory = "all";
+  }
   prunePresetSelection();
   renderPresets();
   paintSyncStatus();
@@ -1123,6 +1287,7 @@ function openPresetDelete(item) {
     return;
   }
   state.presetDeletePath = item.path;
+  state.presetDeletePaths = [item.path];
   state.presetDeleteName = item.name;
   $("presetDeleteText").textContent =
     `确定删除预设「${item.name}」？对应的 .ffx 文件会从预设库中移除。`;
@@ -1134,24 +1299,31 @@ function openPresetDelete(item) {
 function closePresetDelete() {
   cancelPresetHold();
   state.presetDeletePath = "";
+  state.presetDeletePaths = [];
   state.presetDeleteName = "";
   $("presetDeleteDialog").hidden = true;
 }
 
 async function confirmPresetDelete() {
-  const target = state.presetDeletePath;
+  const targets = state.presetDeletePaths.length
+    ? state.presetDeletePaths.slice()
+    : (state.presetDeletePath ? [state.presetDeletePath] : []);
   const name = state.presetDeleteName;
-  if (!target) return;
+  if (!targets.length) return;
   const confirm = $("presetDeleteConfirm");
   confirm.disabled = true;
-  const result = await window.hub.deletePreset(target);
-  if (!result || !result.ok) {
+  let deleted = 0;
+  for (const target of targets) {
+    const result = await window.hub.deletePreset(target);
+    if (result && result.ok) deleted += 1;
+  }
+  if (!deleted) {
     confirm.disabled = false;
-    setStatus("删除预设失败：" + ((result && result.reason) || "未知原因"), true);
+    setStatus("删除预设失败", true);
     return;
   }
   closePresetDelete();
-  setStatus(`已删除预设「${name}」`);
+  setStatus(name ? `已删除预设「${name}」` : `已删除 ${deleted} 个预设`);
   await loadPresets();
 }
 
@@ -1166,8 +1338,56 @@ async function finishAddPresets(result) {
   }
 }
 
+async function exportPresetPackage() {
+  const presetPaths = [...state.presetSelection.values()];
+  if (!presetPaths.length) {
+    setStatus("请先勾选要导出的预设", true);
+    return;
+  }
+  setStatus("正在导出预设包…");
+  try {
+    const result = await window.hub.exportPresetPackage({ presetPaths });
+    if (!result || !result.ok) {
+      setStatus(
+        result && result.reason === "cancelled"
+          ? "已取消导出"
+          : "导出预设包失败：" + ((result && (result.detail || result.reason)) || "未知原因"),
+        true,
+      );
+      return;
+    }
+    setStatus(`已导出 ${result.items} 个预设，${result.files} 个文件`);
+  } catch (error) {
+    setStatus("导出预设包失败：" + String((error && error.message) || error), true);
+  }
+}
+
+async function importPresetPackage() {
+  if (!hubHas("importPresetPackage")) {
+    setStatus("主进程尚未提供预设包导入接口", true);
+    return;
+  }
+  setStatus("正在导入预设包…");
+  try {
+    const result = await window.hub.importPresetPackage();
+    if (!result || !result.ok) {
+      setStatus(
+        result && result.reason === "cancelled"
+          ? "已取消导入"
+          : "导入预设包失败：" + ((result && (result.detail || result.reason)) || "未知原因"),
+        true,
+      );
+      return;
+    }
+    await loadPresets();
+    setStatus(`已导入 ${result.added} 个预设，${result.previews || 0} 个预览`);
+  } catch (error) {
+    setStatus("导入预设包失败：" + String((error && error.message) || error), true);
+  }
+}
+
 async function addPresets() {
-  await finishAddPresets(await window.hub.pickPresets());
+  await finishAddPresets(await window.hub.pickPresets({ category: selectedPresetCategoryPath() }));
 }
 
 async function addDroppedPresets(files) {
@@ -1184,7 +1404,7 @@ async function addDroppedPresets(files) {
     setStatus("没有读取到可添加的文件", true);
     return;
   }
-  await finishAddPresets(await window.hub.importPaths(paths));
+  await finishAddPresets(await window.hub.importPaths(paths, selectedPresetCategoryPath()));
 }
 
 /* ---------- 效果库 ---------- */
@@ -2511,6 +2731,8 @@ function bind() {
   });
 
   $("btnImport").addEventListener("click", addPresets);
+  $("btnPresetPackageImport").addEventListener("click", importPresetPackage);
+  $("btnPresetPackageExport").addEventListener("click", exportPresetPackage);
   $("btnCategoryAdd").addEventListener("click", () => openCategoryEditor("create", null));
   $("categoryEditor").addEventListener("submit", saveCategory);
   $("categoryCancel").addEventListener("click", closeCategoryEditor);

@@ -31,6 +31,13 @@ test("Hub i18n 覆盖静态界面和常见动态状态", () => {
   assert.equal(i18n.t("已生成 8 条动画预览"), "Generated 8 animated previews");
   assert.equal(i18n.t("未开启（AE 23.0）"), "Disabled (AE 23.0)");
   assert.equal(i18n.t("已选 0 项"), "Selected 0 items");
+  assert.equal(i18n.t("已选 3 个预设"), "Selected 3 presets");
+  assert.equal(i18n.t("已收藏 3 个所选预设"), "Added 3 selected presets to favorites");
+  assert.equal(i18n.t("已将 3 个预设移动到分类"), "Moved 3 presets to the category");
+  assert.equal(
+    i18n.t("确定删除所选的 3 个预设？对应的 .ffx 文件会从预设库中移除。"),
+    "Delete the 3 selected presets? Their .ffx files will be removed from the library.",
+  );
   assert.equal(
     i18n.t("确定删除预设「A」？对应的 .ffx 文件会从预设库中移除。"),
     'Delete preset "A"? The .ffx file will be removed from the library.',

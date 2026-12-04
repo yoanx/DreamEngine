@@ -18,19 +18,19 @@
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-4f6f8f?style=flat-square&amp;logo=windows&amp;logoColor=white">
   <img alt="After Effects 2021+" src="https://img.shields.io/badge/After%20Effects-2021%2B-5f8a74?style=flat-square">
   <img alt="CEP 11" src="https://img.shields.io/badge/CEP-11-6b7f95?style=flat-square">
-  <img alt="DreamEngine Hub 0.3.4" src="https://img.shields.io/badge/Hub-0.3.4-6f8f9a?style=flat-square">
-  <img alt="DreamEngine Panel 0.3.4" src="https://img.shields.io/badge/Panel-0.3.4-7f9c88?style=flat-square">
+  <img alt="DreamEngine Hub 0.3.5" src="https://img.shields.io/badge/Hub-0.3.5-6f8f9a?style=flat-square">
+  <img alt="DreamEngine Panel 0.3.5" src="https://img.shields.io/badge/Panel-0.3.5-7f9c88?style=flat-square">
 </p>
 
 > **发布状态**：DreamEngine 面向 Windows，当前在 After Effects 2021 / CEP 11 上完成主要实机验证。更新版本的 AE 尚未完成完整验收。
 
 ## 下载与安装
 
-当前发布：**DreamEngine 0.3.4 / v0.3.4**
+当前发布：**DreamEngine 0.3.5 / v0.3.5**
 
-从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.4) 下载：
+从 [GitHub Releases](https://github.com/yoanx/DreamEngine/releases/tag/v0.3.5) 下载：
 
-- `DreamEngine-Hub-Setup-0.3.4.exe`
+- `DreamEngine-Hub-Setup-0.3.5.exe`
 
 安装步骤：
 
