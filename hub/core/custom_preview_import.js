@@ -279,7 +279,8 @@ async function importFile(paths, target, source, options = {}) {
       const fps = Math.max(1, Math.round(Number(options.fps) || 24));
       preview = await writePngSequence(paths, target, source, fps, tempDir, options.signal);
     } else if (VIDEO_EXT.has(ext)) {
-      const fps = Math.max(1, Math.round(Number(options.fps) || 0));
+      const requestedFps = Number(options.fps);
+      const fps = requestedFps > 0 ? Math.max(1, Math.round(requestedFps)) : 0;
       preview = await writeMp4(paths, target, source, fps, tempDir, options.signal);
     } else {
       return { ok: false, reason: "unsupported_type" };

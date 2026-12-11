@@ -89,7 +89,8 @@ test("预览渲染流程使用统一效果选择，只排除不可渲染条目",
   const flow = read("renderer/flow.js");
   const html = read("renderer/index.html");
   assert.match(flow, /function effectItems\(\)[\s\S]*item\.renderable !== false/);
-  assert.match(html, /把内置或插件效果加到测试图层上/);
+  assert.match(html, /id="flowKindEffect"/);
+  assert.doesNotMatch(html, /把内置或插件效果加到测试图层上/);
 });
 
 test("预设计划不会继承效果专用的 excluded 状态", () => {
@@ -104,4 +105,18 @@ test("效果渲染确认页隐藏预设帧率字段", () => {
     css,
     /#viewRender \.flow-config \.field\[hidden\]\s*\{[^}]*display:\s*none\s*!important/s,
   );
+});
+
+test("预设详情页优先播放动画预览并循环帧序列", () => {
+  const app = read("renderer/app.js");
+  assert.doesNotMatch(app, /if \(kind === "preset"\) return item\.thumb/);
+  assert.match(app, /function inspectorPreview[\s\S]*if \(item\.webpSrc\)/);
+  assert.match(app, /function startInspectorFramePreview/);
+  assert.match(app, /inspectorPreviewTimer = setInterval/);
+});
+test("自定义预览 URL 使用更新时间避免旧缓存", () => {
+  const app = read("renderer/app.js");
+  assert.match(app, /function previewUrl/);
+  assert.match(app, /item\.updatedAt/);
+  assert.match(app, /image\.src = previewUrl\(item, preview\)/);
 });

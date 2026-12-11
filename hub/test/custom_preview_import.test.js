@@ -95,6 +95,27 @@ test("MP4 会使用内置 FFmpeg 生成动画 WebP", async () => {
   }
 });
 
+test("MP4 未填帧率时使用源视频帧率", async () => {
+  const { root, paths, preset } = fixture();
+  const source = path.join(root, "source-fps.mp4");
+  execFileSync(ffmpeg, [
+    "-y",
+    "-f", "lavfi",
+    "-i", "color=c=blue:s=64x48:d=0.5:r=12",
+    "-pix_fmt", "yuv420p",
+    source,
+  ], { windowsHide: true, stdio: "ignore" });
+  try {
+    const result = await importer.importFile(paths, preset, source, { fps: 0 });
+    assert.equal(result.ok, true);
+    const preview = customPreviews.resolve(paths, preset);
+    assert.equal(preview.fps, 12);
+    assert.equal(preview.frames, 6);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("没有 PNG 的 ZIP 返回明确错误且不覆盖旧预览", async () => {
   const { root, paths, preset } = fixture();
   const txt = path.join(root, "readme.txt");

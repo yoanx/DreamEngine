@@ -19,6 +19,7 @@ const state = {
   snapshot: null,
   presets: [],
   query: "",
+  presetRenderFilter: "all",
   view: "presets",
   renderMode: "preset",
   logKind: "preset",
@@ -33,6 +34,7 @@ const state = {
   effects: [],
   effectData: null,
   effectQuery: "",
+  effectRenderFilter: "all",
   effectCategory: "all",
   effectFavorites: new Set(),
   effectSelection: new Map(),
@@ -65,6 +67,13 @@ function toFileUrl(p) {
   if (!p) return "";
   const s = String(p).replace(/\\/g, "/");
   return "file:///" + encodeURI(s).replace(/#/g, "%23");
+}
+
+function previewUrl(item, value) {
+  const url = toFileUrl(value);
+  if (!url) return "";
+  const version = String((item && item.updatedAt) || "").trim();
+  return version ? url + "?v=" + encodeURIComponent(version) : url;
 }
 
 function formatSize(bytes) {
@@ -228,19 +237,155 @@ function hubHas(name) {
   return !!(window.hub && typeof window.hub[name] === "function");
 }
 
+/* ---------- 资源详情面板 ---------- */
+
+let inspectorKind = "";
+let inspectorItem = null;
+let inspectorPreviewTimer = null;
+
+function stopInspectorPreview() {
+  if (!inspectorPreviewTimer) return;
+  clearInterval(inspectorPreviewTimer);
+  inspectorPreviewTimer = null;
+}
+
+function inspectorPreview(kind, item) {
+  if (!item) return "";
+  if (item.webpSrc) return item.webpSrc;
+  if (item.stillSrc) return item.stillSrc;
+  if (item.thumb) return item.thumb;
+  if (item.framePattern) return String(item.framePattern).replace("%04d", "0000");
+  return "";
+}
+
+function startInspectorFramePreview(item, image) {
+  if (!item || item.webpSrc || !item.framePattern || Number(item.frames) <= 1) return;
+  const count = Math.max(1, Number(item.frames) || 1);
+  const fps = Math.max(1, Number(item.fps) || 6);
+  const delay = Math.max(40, Math.round(1000 / fps));
+  const frames = [];
+  for (let index = 0; index < count; index += 1) {
+    const url = frameUrl(item, index);
+    frames.push(url);
+    const preload = new Image();
+    preload.src = url;
+  }
+  let index = 0;
+  inspectorPreviewTimer = setInterval(() => {
+    index = (index + 1) % frames.length;
+    image.src = frames[index];
+  }, delay);
+}
+
+function showInspector(kind, item) {
+  if (!item) return;
+  inspectorKind = kind;
+  inspectorItem = item;
+  const panel = $("libraryInspector");
+  if (!panel) return;
+  panel.hidden = false;
+  document.querySelector(".workspace").classList.add("has-inspector");
+
+  stopInspectorPreview();
+  const preview = inspectorPreview(kind, item);
+  const image = $("inspectorImage");
+  const empty = $("inspectorEmpty");
+  if (preview) {
+    image.src = previewUrl(item, preview);
+    image.hidden = false;
+    if (empty) empty.hidden = true;
+    startInspectorFramePreview(item, image);
+  } else {
+    image.removeAttribute("src");
+    image.hidden = true;
+    if (empty) empty.hidden = false;
+  }
+
+  const name = kind === "preset" ? item.name : effectDisplayName(item);
+  $("inspectorTitle").textContent = name;
+  $("inspectorSub").textContent =
+    kind === "preset"
+      ? (item.external ? (item.source || "AE 外部预设") : (localPresetFolder(item) || "未分类"))
+      : [item.plugin, effectCategoryLabel(item)].filter(Boolean).join(" · ");
+  $("inspectorStatus").textContent =
+    kind === "preset" ? (item.rendered ? "已渲染" : "待渲染") : effectStatusLabel(item);
+  $("inspectorFormat").textContent = String(item.format || (preview ? "WebP" : "—"));
+  $("inspectorSize").textContent = kind === "preset" && item.size ? formatSize(item.size) : "—";
+  $("inspectorDetail").textContent =
+    Number(item.frames) > 1 ? `${item.frames} 帧 · ${Number(item.fps) || 24} fps` : "单帧预览";
+
+  const primary = $("inspectorPrimary");
+  primary.textContent = "渲染预览";
+  primary.disabled = kind === "effect" && !item.renderable;
+
+  const secondary = $("inspectorSecondary");
+  if (kind === "preset") {
+    secondary.hidden = false;
+    secondary.textContent = "上传预览";
+  } else if (item.source === "plugin" || item.manual) {
+    secondary.hidden = false;
+    secondary.textContent = "手动调参";
+  } else {
+    secondary.hidden = true;
+  }
+
+  const favorite = $("inspectorFavorite");
+  const active = kind === "preset" ? isPresetFavorite(item.path) : effectIsFavorite(item.matchName);
+  favorite.textContent = active ? "取消收藏" : "收藏";
+}
+
+function hideInspector() {
+  stopInspectorPreview();
+  inspectorKind = "";
+  inspectorItem = null;
+  const panel = $("libraryInspector");
+  if (panel) panel.hidden = true;
+  const workspace = document.querySelector(".workspace");
+  if (workspace) workspace.classList.remove("has-inspector");
+}
+
+function closeToolbarMenus(except) {
+  for (const menu of document.querySelectorAll("[data-toolbar-menu]")) {
+    if (menu !== except) menu.open = false;
+  }
+}
+
 /* ---------- 页签 ---------- */
 
 function setView(name) {
   const pluginAlias = name === "pluginEffects";
   const target = pluginAlias ? "render" : name;
+  const libraryView = target === "presets" || target === "effects";
   state.view = target;
+  const pageCopy = {
+    presets: { eyebrow: "LIBRARY", title: "资源库" },
+    effects: { eyebrow: "LIBRARY", title: "资源库" },
+    render: { eyebrow: "PREVIEW", title: "预览渲染" },
+    settings: { eyebrow: "SETTINGS", title: "设置" },
+  }[target] || { eyebrow: "LIBRARY", title: "资源库" };
+  const header = $("libraryHeader");
+  if (header) header.hidden = false;
+  $("pageEyebrow").textContent = pageCopy.eyebrow;
+  $("pageTitle").textContent = pageCopy.title;
+  const typeSwitch = document.querySelector(".library-switch");
+  if (typeSwitch) typeSwitch.hidden = !libraryView;
+  const addPreset = $("btnImport");
+  if (addPreset) addPreset.hidden = target !== "presets";
+  closeToolbarMenus();
   for (const tab of document.querySelectorAll(".tab")) {
-    tab.classList.toggle("active", tab.dataset.view === target);
+    const active = tab.dataset.view === "presets" ? libraryView : tab.dataset.view === target;
+    tab.classList.toggle("active", active);
+  }
+  for (const button of document.querySelectorAll(".library-switch-btn")) {
+    const active = button.dataset.view === target;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", active ? "true" : "false");
   }
   $("viewPresets").hidden = target !== "presets";
   $("viewEffects").hidden = target !== "effects";
   $("viewRender").hidden = target !== "render";
   $("viewSettings").hidden = target !== "settings";
+  if (!libraryView || (inspectorKind && inspectorKind !== (target === "effects" ? "effect" : "preset"))) hideInspector();
 
   if (target === "effects") loadEffects();
   else if (state.effectHoverStop) state.effectHoverStop();
@@ -537,13 +682,13 @@ function bindFavoriteButton(thumb, item) {
 
 function frameUrl(item, index) {
   if (!item.framePattern) return "";
-  return toFileUrl(item.framePattern.replace("%04d", String(index).padStart(4, "0")));
+  return previewUrl(item, item.framePattern.replace("%04d", String(index).padStart(4, "0")));
 }
 
 function bindPresetHoverPreview(card, img, item) {
   if (!item.animated || item.frames <= 1) return;
   if (item.webpSrc) {
-    const stillUrl = toFileUrl(item.thumb || item.stillSrc);
+    const stillUrl = previewUrl(item, item.thumb || item.stillSrc);
     let webpTimer = null;
     function stopWebp() {
       if (webpTimer) {
@@ -559,7 +704,7 @@ function bindPresetHoverPreview(card, img, item) {
       if (webpTimer) clearTimeout(webpTimer);
       webpTimer = setTimeout(() => {
         webpTimer = null;
-        img.src = toFileUrl(item.webpSrc);
+        img.src = previewUrl(item, item.webpSrc);
       }, 220);
     });
     card.addEventListener("mouseleave", stopWebp);
@@ -589,7 +734,7 @@ function bindPresetHoverPreview(card, img, item) {
       timer = null;
     }
     index = 0;
-    img.src = toFileUrl(item.thumb);
+    img.src = previewUrl(item, item.thumb);
     if (state.presetHoverStop === stop) state.presetHoverStop = null;
   }
 
@@ -599,10 +744,10 @@ function bindPresetHoverPreview(card, img, item) {
     preload();
     if (timer) clearInterval(timer);
     index = 0;
-    img.src = frameUrl(item, 0) || toFileUrl(item.thumb);
+    img.src = frameUrl(item, 0) || previewUrl(item, item.thumb);
     timer = setInterval(() => {
       index = (index + 1) % item.frames;
-      img.src = frameUrl(item, index) || toFileUrl(item.thumb);
+      img.src = frameUrl(item, index) || previewUrl(item, item.thumb);
     }, delay);
   });
   card.addEventListener("mouseleave", stop);
@@ -1018,7 +1163,7 @@ function searchItemsForHub(items, query, kind) {
     .map((record) => record._item);
 }
 function visiblePresets() {
-  const filtered = state.presets.filter((item) => {
+  let filtered = state.presets.filter((item) => {
     if (state.presetCategory === "__favorites__") return isPresetFavorite(item.path);
     if (state.presetCategory === "__uncategorized__") {
       return !item.external && !localPresetFolder(item);
@@ -1044,6 +1189,11 @@ function visiblePresets() {
       return (item.source || "AE 内置") === key;
     }
     return state.presetCategory === "all";
+  });
+  filtered = filtered.filter((item) => {
+    if (state.presetRenderFilter === "rendered") return !!item.rendered;
+    if (state.presetRenderFilter === "pending") return !item.rendered;
+    return true;
   });
   return searchItemsForHub(filtered, state.query, "preset");
 }
@@ -1073,7 +1223,7 @@ function renderPresets() {
 
     if (item.rendered && item.thumb) {
       const img = document.createElement("img");
-      img.src = toFileUrl(item.thumb);
+      img.src = previewUrl(item, item.thumb);
       img.alt = item.name;
       img.loading = "lazy";
       thumb.appendChild(img);
@@ -1138,12 +1288,14 @@ function renderPresets() {
         return;
       }
       togglePresetSelected(item);
+      showInspector("preset", item);
     });
     card.addEventListener("keydown", (event) => {
       if (event.target !== card) return;
       if (event.key !== "Enter" && event.key !== " " && event.keyCode !== 13 && event.keyCode !== 32) return;
       event.preventDefault();
       togglePresetSelected(item);
+      showInspector("preset", item);
     });
     grid.appendChild(card);
   }
@@ -1278,6 +1430,10 @@ function updatePresetSelectionUI() {
   renderBtn.textContent = `预览渲染 (${count})`;
   renderBtn.disabled = count === 0 || anyJobBusy();
   $("btnClearSelection").disabled = count === 0;
+  const selectionBar = $("presetSelectionBar");
+  if (selectionBar) selectionBar.hidden = count === 0;
+  const selectionText = $("presetSelectionText");
+  if (selectionText) selectionText.textContent = `已选 ${count} 项`;
   const exportBtn = $("btnPresetPackageExport");
   if (exportBtn) exportBtn.disabled = count === 0;
 
@@ -1672,6 +1828,10 @@ function updateEffectSelectionUI() {
   }
   const clearBtn = $("btnEffectClearSelection");
   if (clearBtn) clearBtn.disabled = count === 0;
+  const selectionBar = $("effectSelectionBar");
+  if (selectionBar) selectionBar.hidden = count === 0;
+  const selectionText = $("effectSelectionText");
+  if (selectionText) selectionText.textContent = `已选 ${count} 项`;
 
   const grid = $("effectGrid");
   if (!grid) return;
@@ -1734,7 +1894,7 @@ function effectGroups() {
 }
 
 function visibleEffects() {
-  const filtered = state.effects.filter((item) => {
+  let filtered = state.effects.filter((item) => {
     if (state.effectCategory !== "all") {
       const category = effectCategoryKey(item);
       if (state.effectCategory === "__favorites__") {
@@ -1745,6 +1905,11 @@ function visibleEffects() {
         return false;
       }
     }
+    return true;
+  });
+  filtered = filtered.filter((item) => {
+    if (state.effectRenderFilter === "rendered") return effectHasPreview(item);
+    if (state.effectRenderFilter === "pending") return !effectHasPreview(item);
     return true;
   });
   return searchItemsForHub(filtered, state.effectQuery, "effect");
@@ -2251,12 +2416,14 @@ function effectCardNode(item) {
     const target = event.target;
     if (target && target.closest && target.closest("button, label, input, a")) return;
     toggleEffectSelected(item);
+    showInspector("effect", item);
   });
   card.addEventListener("keydown", (event) => {
     if (event.target !== card) return;
     if (event.key !== "Enter" && event.key !== " " && event.keyCode !== 13 && event.keyCode !== 32) return;
     event.preventDefault();
     toggleEffectSelected(item);
+    showInspector("effect", item);
   });
   return card;
 }
@@ -2889,7 +3056,61 @@ function bind() {
     const tab = event.target.closest(".tab");
     if (tab) setView(tab.dataset.view);
   });
-
+  for (const button of document.querySelectorAll(".library-switch-btn")) {
+    button.addEventListener("click", () => setView(button.dataset.view));
+  }
+  for (const chip of document.querySelectorAll("[data-preset-filter]")) {
+    chip.addEventListener("click", () => {
+      state.presetRenderFilter = chip.dataset.presetFilter || "all";
+      for (const row of document.querySelectorAll("[data-preset-filter]")) {
+        row.classList.toggle("active", row === chip);
+      }
+      renderPresets();
+    });
+  }
+  for (const chip of document.querySelectorAll("[data-effect-filter]")) {
+    chip.addEventListener("click", () => {
+      state.effectRenderFilter = chip.dataset.effectFilter || "all";
+      for (const row of document.querySelectorAll("[data-effect-filter]")) {
+        row.classList.toggle("active", row === chip);
+      }
+      paintEffectsLibrary();
+    });
+  }
+  for (const menu of document.querySelectorAll("[data-toolbar-menu]")) {
+    menu.addEventListener("toggle", () => {
+      if (menu.open) closeToolbarMenus(menu);
+    });
+    menu.addEventListener("click", (event) => {
+      if (event.target.closest("button")) menu.open = false;
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (!event.target.closest("[data-toolbar-menu]")) closeToolbarMenus();
+  });
+  $("inspectorClose").addEventListener("click", hideInspector);
+  $("inspectorPrimary").addEventListener("click", async () => {
+    if (!inspectorItem) return;
+    if (inspectorKind === "preset") await renderSinglePreset(inspectorItem);
+    else await renderSingleEffect(inspectorItem);
+  });
+  $("inspectorSecondary").addEventListener("click", async () => {
+    if (!inspectorItem) return;
+    if (inspectorKind === "preset") await uploadPresetPreview(inspectorItem);
+    else openEffectTuning(inspectorItem);
+  });
+  $("inspectorFavorite").addEventListener("click", async () => {
+    if (!inspectorItem) return;
+    if (inspectorKind === "preset") await togglePresetFavorite(inspectorItem);
+    else await toggleEffectFavorite(inspectorItem);
+    showInspector(inspectorKind, inspectorItem);
+  });
+  $("inspectorMore").addEventListener("click", () => {
+    if (!inspectorItem) return;
+    const rect = $("inspectorMore").getBoundingClientRect();
+    if (inspectorKind === "preset") openPresetContextMenu(inspectorItem, rect.left, rect.bottom + 4);
+    else openEffectMenu(inspectorItem, rect.left, rect.bottom + 4);
+  });
   $("btnImport").addEventListener("click", addPresets);
   $("btnPresetPackageImport").addEventListener("click", importPresetPackage);
   $("btnPresetPackageExport").addEventListener("click", exportPresetPackage);
@@ -2923,6 +3144,8 @@ function bind() {
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
     if (event.key === "Escape") hideCategoryMenu();
+    if (event.key === "Escape") closeToolbarMenus();
+    if (event.key === "Escape" && !$("libraryInspector").hidden) hideInspector();
   });
 
   const presetView = $("viewPresets");

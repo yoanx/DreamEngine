@@ -6,6 +6,7 @@
       content="default-src 'self'; img-src 'self' file: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>DreamEngine Hub</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="redesign.css">
 </head>
 <body>
 
@@ -24,15 +25,39 @@
   </div>
 </header>
 
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-view="presets">预设库<span class="tab-count" id="tabPresetCount">0</span></button>
-  <button class="tab" data-view="effects">效果库<span class="tab-count" id="tabEffectCount">0</span></button>
-  <button class="tab" data-view="render">预览渲染<span class="tab-dot" id="tabRenderDot" hidden></span></button>
-  <button class="tab" data-view="settings">设置</button>
+<nav class="tabs" id="tabs" aria-label="主导航">
+  <button class="tab active" data-view="presets" title="资源库" aria-label="资源库">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/></svg>
+    <span class="tab-label">资源库</span>
+  </button>
+  <button class="tab" data-view="render" title="预览渲染" aria-label="预览渲染">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10-6.5-10-6.5Z"/></svg>
+    <span class="tab-label">预览渲染</span>
+    <span class="tab-dot" id="tabRenderDot" hidden></span>
+  </button>
+  <button class="tab rail-settings" data-view="settings" title="设置" aria-label="设置">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.1a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5.1 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.1h5l.4-2.1a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1Z"/></svg>
+    <span class="tab-label">设置</span>
+  </button>
 </nav>
 
 <main class="workspace">
 
+<section class="library-header" id="libraryHeader">
+  <div class="library-head-main">
+    <div class="library-title">
+      <p class="library-eyebrow" id="pageEyebrow">LIBRARY</p>
+      <h1 id="pageTitle">资源库</h1>
+    </div>
+    <div class="library-switch" role="tablist" aria-label="资源类型">
+      <button class="library-switch-btn active" data-view="presets" role="tab" aria-selected="true">预设 <span id="tabPresetCount">0</span></button>
+      <button class="library-switch-btn" data-view="effects" role="tab" aria-selected="false">效果 <span id="tabEffectCount">0</span></button>
+    </div>
+  </div>
+  <div class="library-head-actions">
+    <button class="btn primary library-add-btn" id="btnImport" title="选择一个或多个 .ffx 预设">添加预设</button>
+  </div>
+</section>
   <!-- ========== 预设库 ========== -->
   <section class="view" id="viewPresets">
     <div class="preset-layout" id="presetLayout">
@@ -58,23 +83,29 @@
       <div class="preset-main">
         <div class="toolbar">
           <button class="btn ghost" id="btnExpandSidebar" type="button" title="展开分类栏" hidden>分类 »</button>
-          <button class="btn primary" id="btnImport" title="选择一个或多个 .ffx 预设">添加预设</button>
-          <button class="btn" id="btnSelectUnrendered" title="选择当前筛选下所有未生成预览的预设">选择未渲染</button>
-          <button class="btn ghost" id="btnClearSelection" disabled>清空选择</button>
-          <button class="btn" id="btnRenderSelected" disabled title="只渲染已勾选的预设">渲染所选 (0)</button>
           <input class="search" id="search" type="search" placeholder="搜索预设、拼音或错别字…" spellcheck="false">
+          <div class="filter-chips" role="group" aria-label="按渲染状态筛选预设">
+            <button class="filter-chip active" type="button" data-preset-filter="all">全部</button>
+            <button class="filter-chip" type="button" data-preset-filter="rendered">已渲染</button>
+            <button class="filter-chip" type="button" data-preset-filter="pending">未渲染</button>
+          </div>
+          <details class="toolbar-more" data-toolbar-menu>
+            <summary class="tool-icon" title="更多操作" aria-label="更多操作">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+            </summary>
+            <div class="toolbar-menu">
+              <button id="btnSelectUnrendered" type="button">选择未渲染</button>
+              <button id="btnPresetPackageImport" type="button">导入预设包</button>
+              <button id="btnPresetPackageExport" type="button" disabled>导出所选</button>
+              <button id="btnRefresh" type="button">刷新预设库</button>
+            </div>
+          </details>
+        </div>
+        <div class="selection-bar" id="presetSelectionBar" hidden>
+          <strong id="presetSelectionText">已选 0 项</strong>
           <span class="spacer"></span>
-          <button class="tool-icon" id="btnPresetPackageImport" type="button"
-                  title="导入别人分享的预设包；同名预设会自动加序号" aria-label="导入预设包">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
-          </button>
-          <button class="tool-icon" id="btnPresetPackageExport" type="button" disabled
-                  title="导出已勾选的预设及其预览" aria-label="导出预设包">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
-          </button>
-          <button class="tool-icon" id="btnRefresh" type="button" title="刷新预设库" aria-label="刷新预设库">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          </button>
+          <button class="btn ghost" id="btnClearSelection" type="button" disabled>清空</button>
+          <button class="btn primary" id="btnRenderSelected" type="button" disabled title="只渲染已勾选的预设">渲染预览 (0)</button>
         </div>
         <div class="grid" id="grid"></div>
         <div class="empty" id="emptyPresets" hidden>
@@ -105,24 +136,29 @@
       <div class="preset-main">
         <div class="toolbar">
           <button class="btn ghost" id="btnEffectExpandSidebar" type="button" title="展开分类栏" hidden>分类 »</button>
-          <button class="btn" id="btnEffectSelectUnrendered" type="button"
-                  title="选择当前筛选下所有待渲染的效果">选择未渲染</button>
-          <button class="btn ghost" id="btnEffectClearSelection" type="button" disabled>清空选择</button>
-          <button class="btn" id="btnEffectRenderSelected" type="button" disabled
-                  title="只渲染已勾选的效果">渲染所选 (0)</button>
           <input class="search" id="effectSearch" type="search" placeholder="搜索效果、拼音或错别字…" spellcheck="false">
+          <div class="filter-chips" role="group" aria-label="按渲染状态筛选效果">
+            <button class="filter-chip active" type="button" data-effect-filter="all">全部</button>
+            <button class="filter-chip" type="button" data-effect-filter="rendered">已渲染</button>
+            <button class="filter-chip" type="button" data-effect-filter="pending">未渲染</button>
+          </div>
+          <details class="toolbar-more" data-toolbar-menu>
+            <summary class="tool-icon" title="更多操作" aria-label="更多操作">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+            </summary>
+            <div class="toolbar-menu">
+              <button id="btnEffectSelectUnrendered" type="button">选择未渲染</button>
+              <button id="btnEffectPreviewImport" type="button">导入预览包</button>
+              <button id="btnEffectPreviewExport" type="button">导出预览包</button>
+              <button id="btnEffectRefresh" type="button">刷新效果库</button>
+            </div>
+          </details>
+        </div>
+        <div class="selection-bar" id="effectSelectionBar" hidden>
+          <strong id="effectSelectionText">已选 0 项</strong>
           <span class="spacer"></span>
-          <button class="tool-icon" id="btnEffectPreviewImport" type="button"
-                  title="导入别人分享的效果预览包；同名效果会被覆盖" aria-label="导入预览包">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/></svg>
-          </button>
-          <button class="tool-icon" id="btnEffectPreviewExport" type="button"
-                  title="把当前全部效果预览导出为 zip" aria-label="导出预览包">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5"/><path d="M12 3v12"/></svg>
-          </button>
-          <button class="tool-icon" id="btnEffectRefresh" type="button" title="刷新效果库" aria-label="刷新效果库">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-          </button>
+          <button class="btn ghost" id="btnEffectClearSelection" type="button" disabled>清空</button>
+          <button class="btn primary" id="btnEffectRenderSelected" type="button" disabled title="只渲染已勾选的效果">渲染预览 (0)</button>
         </div>
         <div class="grid" id="effectGrid"></div>
         <div class="empty" id="emptyEffects" hidden></div>
@@ -160,7 +196,6 @@
                   <svg viewBox="0 0 24 24"><path d="M4 5h16v10H4zM9 19h6M12 15v4"/></svg>
                 </div>
                 <div class="flow-kind-name">预设</div>
-                <div class="flow-kind-desc">把 .ffx 预设套到示例图层上，渲染成预览拼图</div>
                 <div class="flow-kind-meta" id="flowKindPresetMeta">读取中…</div>
               </button>
               <button class="flow-kind-card" id="flowKindEffect" type="button">
@@ -168,11 +203,9 @@
                   <svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h16M12 4v16"/></svg>
                 </div>
                 <div class="flow-kind-name">效果</div>
-                <div class="flow-kind-desc">把内置或插件效果加到测试图层上，逐条渲染预览</div>
                 <div class="flow-kind-meta" id="flowKindEffectMeta">读取中…</div>
               </button>
             </div>
-            <p class="flow-hint">一次预览渲染只处理一类目标（预设或效果）；第 2 步可以多选，选错的条目可以随时移除。</p>
           </section>
 
           <!-- ② 选择渲染目标 -->
@@ -283,7 +316,6 @@
                 <h2 class="flow-pane-title">获取效果属性</h2>
                 <span class="flow-pane-sub" id="flowAcquireAe"></span>
               </div>
-              <p class="flow-hint">需要启动一个独立的 After Effects 来读取参数树，这一步不会修改任何参数值。</p>
               <div class="flow-toolbar">
                 <span class="flow-hint" id="flowAcquirePlan"></span>
                 <span class="spacer"></span>
@@ -352,7 +384,6 @@
                   <button class="btn ghost" id="flowTuneExpandAll" type="button">展开全部</button>
                   <button class="btn ghost" id="flowTuneResetEffect" type="button">重置本条</button>
                 </div>
-                <p class="flow-hint">改动会立即写入覆盖表并自动保存（右下角显示保存时间），不需要手动保存。</p>
                 <div class="flow-tune-params" id="flowTuneParams"></div>
                 <div class="flow-tune-foot">
                   <button class="btn ghost" id="flowTuneVerify" type="button">验证写入</button>
@@ -373,7 +404,6 @@
           <section class="flow-step" data-flow-step="run">
             <div class="flow-pane">
               <div class="flow-run-summary" id="flowRunSummary"></div>
-              <p class="flow-hint">渲染会在后台启动 After Effects，期间不要手动操作 AE 窗口；可以切到别的页签，渲染会继续。</p>
               <div class="flow-run-progress">
                 <div class="flow-run-phase" id="flowRunPhase">准备中…</div>
                 <div class="flow-run-current" id="flowRunCurrent"></div>
@@ -405,7 +435,6 @@
           <section class="flow-step" data-flow-step="result">
             <div class="flow-pane">
               <div class="flow-result-counts" id="flowResultCounts"></div>
-              <p class="flow-hint">「跳过」是本次没有真正渲染的条目（已经生成过、或不可渲染），不计入成功或失败。</p>
               <div class="flow-result-table" id="flowResultTable"></div>
               <div class="flow-pane-foot">
                 <button class="btn ghost" id="flowResultExit" type="button">返回库</button>
@@ -486,6 +515,36 @@
     </div>
   </section>
 
+  <aside class="library-inspector" id="libraryInspector" hidden>
+    <div class="library-inspector-head">
+      <span>当前选择</span>
+      <button class="icon-btn" id="inspectorClose" type="button" title="关闭详情" aria-label="关闭详情">×</button>
+    </div>
+    <div class="library-inspector-preview" id="inspectorPreviewFrame">
+      <div class="library-inspector-empty" id="inspectorEmpty">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="m7 16 3.5-4 2.5 3 2-2.5L19 17"/><circle cx="9" cy="9" r="1.2"/></svg>
+        <strong>暂无预览</strong>
+        <span>可以上传预览，或直接渲染生成</span>
+      </div>
+      <img id="inspectorImage" alt="" hidden>
+    </div>
+    <h2 class="library-inspector-title" id="inspectorTitle">选择一个资源</h2>
+    <div class="library-inspector-sub" id="inspectorSub"></div>
+    <div class="library-inspector-meta">
+      <div><span>预览状态</span><b id="inspectorStatus">—</b></div>
+      <div><span>格式</span><b id="inspectorFormat">—</b></div>
+      <div><span>大小</span><b id="inspectorSize">—</b></div>
+      <div><span>详情</span><b id="inspectorDetail">—</b></div>
+    </div>
+    <div class="library-inspector-actions">
+      <button class="btn primary" id="inspectorPrimary" type="button">渲染预览</button>
+      <button class="btn ghost" id="inspectorSecondary" type="button">上传预览</button>
+      <div class="library-inspector-action-row">
+        <button class="btn ghost" id="inspectorFavorite" type="button">收藏</button>
+        <button class="btn ghost" id="inspectorMore" type="button">更多</button>
+      </div>
+    </div>
+  </aside>
 </main>
 
 <div class="preset-category-menu" id="categoryMenu" hidden></div>
@@ -644,7 +703,7 @@
         </span>
         <span class="about-link-copy">
           <strong>QQ 交流群</strong>
-          <small id="aboutQqNumber">972561311</small>
+          <small id="aboutQqNumber">1102223256</small>
         </span>
         <span class="about-copy-label" id="aboutCopyQqLabel">复制</span>
       </button>

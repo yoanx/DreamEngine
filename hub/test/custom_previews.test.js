@@ -37,6 +37,7 @@ test("自定义预览元数据可写入并解析绝对文件", () => {
     assert.equal(got.custom, true);
     assert.equal(got.webpSrc, webp);
     assert.equal(got.frames, 24);
+    assert.equal(got.updatedAt, result.item.updatedAt);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }

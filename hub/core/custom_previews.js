@@ -62,6 +62,8 @@ function resolve(paths, target) {
     sourceType: String(row.sourceType || ""),
     originalName: String(row.originalName || ""),
     customPreviewPath: row.webpSrc || row.stillSrc || "",
+    createdAt: String(row.createdAt || ""),
+    updatedAt: String(row.updatedAt || ""),
   };
 }
 

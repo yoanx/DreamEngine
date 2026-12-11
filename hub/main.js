@@ -282,13 +282,19 @@ function selectedPresetPaths(list) {
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1120,
-    height: 780,
-    minWidth: 900,
-    minHeight: 620,
-    backgroundColor: "#0f1113",
+    width: 1360,
+    height: 860,
+    minWidth: 1080,
+    minHeight: 680,
+    backgroundColor: "#0a0b0c",
     show: false,
     title: "DreamEngine Hub",
+    titleBarStyle: "hidden",
+    titleBarOverlay: {
+      color: "#0a0b0c",
+      symbolColor: "#e7e7e3",
+      height: 40,
+    },
     icon: path.join(__dirname, "assets", "icon.ico"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -350,7 +356,7 @@ function registerIpc() {
     return shell.openExternal(target).then(() => true).catch(() => false);
   });
   ipcMain.handle("clipboard:writeText", (_event, text) => {
-    if (text !== "972561311") return false;
+    if (text !== "1102223256") return false;
     clipboard.writeText(text);
     return true;
   });
