@@ -702,13 +702,16 @@ var AEV_Library = (function () {
     list.textContent = "";
     var total = visible.length;
     var favoriteCount = 0;
+    var recentCount = 0;
     for (var f = 0; f < visible.length; f++) {
       if (isFavorite("effects", visible[f].matchName)) favoriteCount++;
+      if (state.recentEffectIds[visible[f].matchName]) recentCount++;
     }
 
     list.appendChild(
       categoryButton("__favorites__", L("favorites.filter"), favoriteCount, state.effectFavoritesOnly, true)
     );
+    list.appendChild(recentCategoryButton(recentCount));
     list.appendChild(
       categoryButton("", state.lang === "zh" ? "全部分类" : "All categories", total, !state.category, false)
     );
@@ -1813,11 +1816,9 @@ var AEV_Library = (function () {
     list.appendChild(presetSidebarRow(
       "__favorites__", L("favorites.filter"), favoriteCount, true
     ));
-    if (recentCount) {
-      list.appendChild(presetSidebarRow(
-        "__recent__", L("recent.filter"), recentCount, false, null, true
-      ));
-    }
+    list.appendChild(presetSidebarRow(
+      "__recent__", L("recent.filter"), recentCount, false, null, true
+    ));
     list.appendChild(presetSidebarRow(
       "all", L("preset.allCategories"), items.length, false
     ));
