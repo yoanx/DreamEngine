@@ -14,6 +14,7 @@ const presetSources = require("./preset_sources");
 const previewPaths = require("./preview_paths");
 const previewNames = require("./preview_names");
 const presetCategories = require("./preset_categories");
+const customPreviews = require("./custom_previews");
 
 /** 统一成小写正斜杠路径做比较：Windows 下大小写与分隔符都会变 */
 function norm(p) {
@@ -159,7 +160,7 @@ function list(paths) {
         frameSrc.replace("%04d", String(middle).padStart(4, "0")),
       );
     }
-    items.push({
+    const item = {
       path: full,
       fileName,
       name,
@@ -188,7 +189,10 @@ function list(paths) {
         : relativeFolder(paths.presets, path.dirname(full)),
       category: "",
       ...extra,
-    });
+    };
+    const custom = customPreviews.resolve(paths, full);
+    if (custom) Object.assign(item, custom);
+    items.push(item);
   };
 
   const folders = [];
@@ -246,6 +250,7 @@ function list(paths) {
 
   /* 直接文件系统操作后，失效收藏在扫描时清理。 */
   presetCategories.pruneFavorites(paths, items.map((item) => item.path));
+  if (catalog) customPreviews.cleanup(paths, items.map((item) => item.path));
 
   return {
     folder: paths.presets,

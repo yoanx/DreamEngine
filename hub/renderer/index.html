@@ -62,7 +62,7 @@
           <button class="btn" id="btnSelectUnrendered" title="选择当前筛选下所有未生成预览的预设">选择未渲染</button>
           <button class="btn ghost" id="btnClearSelection" disabled>清空选择</button>
           <button class="btn" id="btnRenderSelected" disabled title="只渲染已勾选的预设">渲染所选 (0)</button>
-          <input class="search" id="search" type="search" placeholder="搜索预设…" spellcheck="false">
+          <input class="search" id="search" type="search" placeholder="搜索预设、拼音或错别字…" spellcheck="false">
           <span class="spacer"></span>
           <button class="tool-icon" id="btnPresetPackageImport" type="button"
                   title="导入别人分享的预设包；同名预设会自动加序号" aria-label="导入预设包">
@@ -110,7 +110,7 @@
           <button class="btn ghost" id="btnEffectClearSelection" type="button" disabled>清空选择</button>
           <button class="btn" id="btnEffectRenderSelected" type="button" disabled
                   title="只渲染已勾选的效果">渲染所选 (0)</button>
-          <input class="search" id="effectSearch" type="search" placeholder="搜索效果…" spellcheck="false">
+          <input class="search" id="effectSearch" type="search" placeholder="搜索效果、拼音或错别字…" spellcheck="false">
           <span class="spacer"></span>
           <button class="tool-icon" id="btnEffectPreviewImport" type="button"
                   title="导入别人分享的效果预览包；同名效果会被覆盖" aria-label="导入预览包">
@@ -185,7 +185,7 @@
                 <span class="flow-pane-count" id="flowSelectCount">已选 0 项</span>
               </div>
               <div class="flow-toolbar">
-                <input class="input" id="flowSelectSearch" type="search" placeholder="搜索名称…">
+                <input class="input" id="flowSelectSearch" type="search" placeholder="搜索名称、拼音或错别字…">
                 <select class="input" id="flowSelectFilterA"></select>
                 <select class="input" id="flowSelectFilterB"></select>
                 <label class="check" id="flowSelectHideWrap"><input type="checkbox" id="flowSelectHide"> 隐藏已生成</label>
@@ -327,7 +327,7 @@
             <div class="flow-tuning">
               <aside class="flow-tune-side">
                 <div class="flow-tune-side-head">
-                  <input class="input" id="flowTuneSearch" type="search" placeholder="搜索效果…">
+                  <input class="input" id="flowTuneSearch" type="search" placeholder="搜索效果、拼音或错别字…">
                 </div>
                 <div class="flow-tune-effects" id="flowTuneEffects"></div>
                 <div class="flow-tune-side-foot">
@@ -516,6 +516,22 @@
 </div>
 
 
+<div class="modal-mask" id="presetPreviewDialog" hidden>
+  <form class="modal-card" id="presetPreviewForm">
+    <h3>上传预设预览</h3>
+    <p id="presetPreviewFile" class="muted"></p>
+    <label class="modal-field" id="presetPreviewFpsField">
+      <span>帧率 FPS</span>
+      <input id="presetPreviewFps" type="number" min="0" max="120" step="1" value="24">
+      <small id="presetPreviewFpsHint" class="muted">MP4 留空或填 0 时使用源视频帧率；PNG 序列必须填写。</small>
+    </label>
+    <p id="presetPreviewProgress" class="muted" hidden></p>
+    <div class="modal-actions">
+      <button class="btn" id="presetPreviewCancel" type="button">取消</button>
+      <button class="btn primary" id="presetPreviewConfirm" type="submit">开始转换</button>
+    </div>
+  </form>
+</div>
 <div class="modal-mask" id="renderLogDialog" hidden>
   <section class="log-dialog" role="dialog" aria-modal="true" aria-labelledby="renderLogTitle">
     <header class="log-dialog-head">
@@ -642,6 +658,8 @@
   <span id="statusRight" class="muted"></span>
 </footer>
 
+<script src="vendor/pinyin-pro.js"></script>
+<script src="search_core.js"></script>
 <script src="i18n.js"></script>
 <script src="about.js"></script>
 <script src="app.js"></script>

@@ -369,11 +369,8 @@
 
   function visibleSelectionItems() {
     const kind = flow.kind;
-    const query = flow.selection.query.trim().toLowerCase();
     const list = kind === "preset" ? presetItems() : effectItems();
-    return list.filter((item) => {
-      const name = itemName(kind, item);
-      if (query && name.toLowerCase().indexOf(query) < 0) return false;
+    const filtered = list.filter((item) => {
       if (kind === "preset") {
         if (flow.selection.filterA) {
           const categoryName =
@@ -390,8 +387,10 @@
       }
       return true;
     });
+    return typeof searchItemsForHub === "function"
+      ? searchItemsForHub(filtered, flow.selection.query, kind)
+      : filtered;
   }
-
   function categoryNameFor(item) {
     try {
       if (typeof categoryFor === "function") {

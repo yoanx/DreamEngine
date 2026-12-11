@@ -24,6 +24,7 @@ var AEV_I18N = {
   "tab.aria": ["主视图切换", "Main views"],
   "common.cancel": ["取消", "Cancel"],
   "favorites.filter": ["收藏", "Favorites"],
+  "recent.filter": ["最近使用", "Recent"],
   "favorites.add": ["收藏", "Add to favorites"],
   "favorites.remove": ["取消收藏", "Remove from favorites"],
 
@@ -40,7 +41,7 @@ var AEV_I18N = {
   "about.copyFailed": ["复制失败", "Copy failed"],
 
   /* ---------- 效果墙 ---------- */
-  "search.effects": ["搜索效果、分类或 matchName", "Search effects, categories or matchName"],
+  "search.effects": ["搜索效果、分类、拼音或 matchName", "Search effects, categories, pinyin, or matchName"],
   "filter.builtin": ["内置", "Built-in"],
   "filter.other": ["其它插件", "Other plugins"],
   "sidebar.title": ["分类", "Categories"],
@@ -52,7 +53,7 @@ var AEV_I18N = {
 
   /* ---------- 预设视图 ---------- */
   "preset.title": ["预设库", "Preset library"],
-  "preset.search": ["搜索预设", "Search presets"],
+  "preset.search": ["搜索预设或拼音", "Search presets or pinyin"],
   "preset.openHub": ["打开 DreamEngine Hub", "Open DreamEngine Hub"],
   "preset.addCategory": ["新建预设分类", "New preset category"],
   "preset.categoryName": ["分类名称", "Category name"],
@@ -86,7 +87,7 @@ var AEV_I18N = {
   "materials.categories": ["素材分类", "Material categories"],
   "materials.chooseRoot": ["选择素材目录", "Choose media folder"],
   "materials.refresh": ["刷新", "Refresh"],
-  "materials.search": ["搜索素材", "Search materials"],
+  "materials.search": ["搜索素材或拼音", "Search materials or pinyin"],
   "materials.empty": ["当前分类没有素材", "No materials in this category"],
   "materials.noRoot": ["尚未选择素材根目录", "No media root selected"],
   "materials.all": ["全部素材", "All materials"],

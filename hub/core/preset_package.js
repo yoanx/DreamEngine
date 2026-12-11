@@ -8,6 +8,7 @@ const yauzl = require("yauzl");
 const yazl = require("yazl");
 const presets = require("./presets");
 const previewPaths = require("./preview_paths");
+const customPreviews = require("./custom_previews");
 
 const SCHEMA = "dreamengine.preset-package";
 const VERSION = 1;
@@ -70,6 +71,7 @@ function uniqueName(used, wanted) {
 
 function previewForItem(paths, item, fileMap, usedFiles) {
   const preview = {
+    source: item.custom ? "custom" : "generated",
     format: String(item.format || "png"),
     frames: Number(item.frames) || 0,
     fps: Number(item.fps) || 0,
@@ -323,6 +325,20 @@ async function importPresets(paths, zipFile) {
         item.fps = Number(preview.fps) || 0;
         item.duration = Number(preview.duration) || 0;
         item.format = String(preview.format || "png");
+        if (preview.source === "custom" && (item.webpSrc || item.stillSrc)) {
+          customPreviews.set(paths, target, {
+            format: item.format,
+            webpSrc: item.webpSrc,
+            stillSrc: item.stillSrc,
+            width: 720,
+            height: 720,
+            fps: item.fps,
+            frames: item.frames,
+            duration: item.duration,
+            sourceType: "preset-package",
+            originalName: path.basename(target),
+          });
+        }
       }
       local.items.push(item);
       imported.push(target);

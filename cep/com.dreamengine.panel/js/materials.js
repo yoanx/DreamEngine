@@ -309,21 +309,45 @@ var AEV_MaterialsUI = (function () {
 
   /** 搜索只在当前目录的直接素材里做，不穿透子目录。 */
   function visibleItems(tree) {
-    var query = state.query.toLowerCase();
-    var out = [];
+    var query = String(state.query || "").trim();
+    var filtered = [];
     for (var i = 0; i < tree.direct.length; i++) {
       var item = tree.direct[i];
-      if (state.category !== "all" && item.type !== state.category) {
-        continue;
-      }
+      if (state.category !== "all" && item.type !== state.category) continue;
       if (state.favoritesOnly && !isFavorite(item.path)) continue;
-      if (query) {
-        var haystack = String(item.name + " " + item.type).toLowerCase();
-        if (haystack.indexOf(query) < 0) continue;
-      }
-      out.push(item);
+      filtered.push(item);
     }
-    return out;
+    if (!query) return filtered;
+
+    var Search = typeof window !== "undefined" ? window.DreamEngineSearch : null;
+    if (Search && typeof Search.search === "function") {
+      var dirName = baseName(normPath(state.dir) || normPath(state.root));
+      var records = [];
+      for (var r = 0; r < filtered.length; r++) {
+        var row = filtered[r];
+        records.push({
+          id: row.path || String(r),
+          name: row.name,
+          aliases: [row.type, dirName],
+          category: row.type || "",
+          source: dirName || "",
+          _item: row
+        });
+      }
+      return Search.search(query, records).map(function (entry) {
+        return entry.record._item;
+      });
+    }
+
+    var needle = query.toLowerCase();
+    var fallback = [];
+    for (var f = 0; f < filtered.length; f++) {
+      var candidate = filtered[f];
+      if (String(candidate.name + " " + candidate.type).toLowerCase().indexOf(needle) !== -1) {
+        fallback.push(candidate);
+      }
+    }
+    return fallback;
   }
 
   /* ---------- 面包屑 ---------- */

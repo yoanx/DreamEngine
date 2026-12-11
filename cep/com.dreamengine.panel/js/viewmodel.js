@@ -401,30 +401,61 @@ var AEV_ViewModel = (function () {
 
   function filterItems(items, state) {
     var lang = state.lang || "zh";
-    var query = String(state.query || "").toLowerCase();
+    var query = String(state.query || "").trim();
     var plugin = state.plugin || "全部";
-    var output = [];
+    var filtered = [];
 
     for (var i = 0; i < items.length; i++) {
       var item = items[i];
       if (plugin !== "全部" && item.plugin !== plugin) continue;
-
-      if (query) {
-        var haystack = [
-          resolveName(item, lang),
-          resolveName(item, lang === "zh" ? "en" : "zh"),
-          item.matchName,
-          item.displayName,
-          item.plugin,
-          resolveCategory(item, lang)
-        ].join(" ").toLowerCase();
-        if (haystack.indexOf(query) === -1) continue;
-      }
-      output.push(item);
+      filtered.push(item);
     }
-    return output;
-  }
+    if (!query) return filtered;
 
+    var Search = typeof window !== "undefined" ? window.DreamEngineSearch : null;
+    if (Search && typeof Search.search === "function") {
+      var records = [];
+      for (var r = 0; r < filtered.length; r++) {
+        var row = filtered[r];
+        records.push({
+          id: row.matchName || String(r),
+          name: resolveName(row, lang),
+          aliases: [
+            resolveName(row, lang === "zh" ? "en" : "zh"),
+            row.matchName,
+            row.displayName,
+            row.nameZh,
+            row.nameEn,
+            row.category,
+            row.categoryZh,
+            row.categoryEn
+          ].filter(Boolean),
+          category: resolveCategory(row, lang),
+          source: row.plugin || "",
+          _item: row
+        });
+      }
+      return Search.search(query, records).map(function (entry) {
+        return entry.record._item;
+      });
+    }
+
+    var needle = query.toLowerCase();
+    var fallback = [];
+    for (var f = 0; f < filtered.length; f++) {
+      var candidate = filtered[f];
+      var haystack = [
+        resolveName(candidate, lang),
+        resolveName(candidate, lang === "zh" ? "en" : "zh"),
+        candidate.matchName,
+        candidate.displayName,
+        candidate.plugin,
+        resolveCategory(candidate, lang)
+      ].join(" ").toLowerCase();
+      if (haystack.indexOf(needle) !== -1) fallback.push(candidate);
+    }
+    return fallback;
+  }
   return {
     isNoPreview: isNoPreview,
     isPoorPreviewTarget: isPoorPreviewTarget,

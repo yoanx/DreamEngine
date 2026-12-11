@@ -681,6 +681,12 @@ function openPresetMenu(item, x, y) {
   menu.appendChild(menuButton(favorite ? "取消收藏" : "收藏", false, false, () =>
     togglePresetFavorite(item),
   ));
+  menu.appendChild(menuButton(item.custom ? "替换上传预览" : "上传预览", false, false, () =>
+    uploadPresetPreview(item),
+  ));
+  if (item.custom) {
+    menu.appendChild(menuButton("移除上传预览", false, true, () => removePresetPreview(item)));
+  }
   if (item.rendered) {
     menu.appendChild(menuButton("取消渲染", false, false, () => clearPresetRender(item)));
   }
@@ -708,6 +714,129 @@ function openPresetMenu(item, x, y) {
   showCategoryMenu(x, y);
 }
 
+async function uploadPresetPreview(item) {
+  if (!window.hub || typeof window.hub.pickPresetCustomPreview !== "function") {
+    setStatus("当前主进程尚未提供自定义预览接口", true);
+    return;
+  }
+  if (state.customPreviewBusy) {
+    setStatus("已有预览正在转换，请先等待或取消", true);
+    return;
+  }
+  let picked;
+  try {
+    picked = await window.hub.pickPresetCustomPreview();
+  } catch (error) {
+    setStatus("选择预览文件失败：" + String((error && error.message) || error), true);
+    return;
+  }
+  if (!picked || !picked.ok) {
+    if (picked && picked.reason !== "cancelled") setStatus("选择预览文件失败", true);
+    return;
+  }
+  if ([".png", ".jpg", ".jpeg"].includes(picked.ext)) {
+    await runPresetPreviewImport(item, picked.filePath, 0);
+    return;
+  }
+  state.customPreviewTarget = item.path;
+  state.customPreviewSource = picked.filePath;
+  state.customPreviewExt = picked.ext;
+  $("presetPreviewFile").textContent = picked.filePath;
+  const fps = $("presetPreviewFps");
+  fps.value = picked.ext === ".zip" ? "24" : "";
+  $("presetPreviewFpsHint").textContent = picked.ext === ".zip"
+    ? "PNG 序列按此 FPS 编码；必须填写正整数。"
+    : "MP4 留空或填 0 时使用源视频帧率。";
+  $("presetPreviewProgress").hidden = true;
+  $("presetPreviewDialog").hidden = false;
+  fps.focus();
+}
+
+async function runPresetPreviewImport(item, source, fps) {
+  if (state.customPreviewBusy) return;
+  state.customPreviewBusy = true;
+  $("presetPreviewProgress").hidden = false;
+  $("presetPreviewProgress").textContent = "正在转换预览，请稍候…";
+  $("presetPreviewConfirm").disabled = true;
+  setStatus("正在转换自定义预览…");
+  try {
+    const result = await window.hub.importPresetCustomPreview({
+      target: item.path,
+      source,
+      fps,
+    });
+    if (!result || !result.ok) {
+      const messages = {
+        cancelled: "已取消上传预览",
+        unsupported_type: "不支持的文件类型",
+        invalid_zip: "PNG 序列压缩包损坏或无法读取",
+        zip_path_escape: "压缩包包含非法路径",
+        no_png_frames: "压缩包里没有 PNG 帧",
+        ffmpeg_missing: "内置 FFmpeg 缺失",
+        ffmpeg_failed: "FFmpeg 转换失败",
+        image_decode_failed: "图片无法解码",
+        write_failed: "预览文件写入失败",
+        already_running: "已有预览正在转换",
+      };
+      setStatus(messages[result && result.reason] || ("上传预览失败：" + ((result && (result.detail || result.reason)) || "未知原因")), true);
+      return false;
+    }
+    await loadPresets();
+    setStatus("已更新预设自定义预览");
+    return true;
+  } catch (error) {
+    setStatus("上传预览失败：" + String((error && error.message) || error), true);
+    return false;
+  } finally {
+    state.customPreviewBusy = false;
+    $("presetPreviewConfirm").disabled = false;
+    $("presetPreviewProgress").hidden = true;
+  }
+}
+
+async function submitPresetPreview(event) {
+  if (event) event.preventDefault();
+  const target = state.customPreviewTarget;
+  const source = state.customPreviewSource;
+  if (!target || !source) return;
+  const raw = String($("presetPreviewFps").value || "").trim();
+  const fps = raw ? Number(raw) : 0;
+  if (state.customPreviewExt === ".zip" && (!Number.isFinite(fps) || fps < 1)) {
+    setStatus("PNG 序列必须填写大于 0 的 FPS", true);
+    return;
+  }
+  const ok = await runPresetPreviewImport({ path: target }, source, fps);
+  if (ok) closePresetPreviewDialog();
+}
+
+async function removePresetPreview(item) {
+  if (!window.hub || typeof window.hub.removePresetCustomPreview !== "function") return;
+  if (!window.confirm(`移除「${item.name}」的上传预览？`)) return;
+  try {
+    const result = await window.hub.removePresetCustomPreview(item.path);
+    if (!result || !result.ok) {
+      setStatus("移除上传预览失败", true);
+      return;
+    }
+    await loadPresets();
+    setStatus("已移除上传预览");
+  } catch (error) {
+    setStatus("移除上传预览失败：" + String((error && error.message) || error), true);
+  }
+}
+
+function closePresetPreviewDialog() {
+  if (state.customPreviewBusy && window.hub && typeof window.hub.cancelPresetCustomPreview === "function") {
+    window.hub.cancelPresetCustomPreview();
+  }
+  state.customPreviewBusy = false;
+  state.customPreviewTarget = "";
+  state.customPreviewSource = "";
+  state.customPreviewExt = "";
+  $("presetPreviewDialog").hidden = true;
+  $("presetPreviewConfirm").disabled = false;
+  $("presetPreviewProgress").hidden = true;
+}
 function openCategoryAdminMenu(category, x, y) {
   const menu = $("categoryMenu");
   menu.textContent = "";
@@ -841,16 +970,55 @@ async function savePresetRename(event) {
   setStatus(`已重命名为「${result.name}」`);
 }
 
-function visiblePresets() {
-  const query = state.query.trim().toLowerCase();
-  return state.presets.filter((item) => {
-    if (query) {
-      const haystack = [item.name, item.fileName, item.source, item.path, localPresetFolder(item)]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
-      if (!haystack.includes(query)) return false;
+function searchItemsForHub(items, query, kind) {
+  const q = String(query || "").trim();
+  if (!q) return items;
+  const records = items.map((item, index) => {
+    if (kind === "preset") {
+      return {
+        id: item.path || String(index),
+        name: item.name,
+        aliases: [
+          item.fileName,
+          item.category,
+          item.source,
+          localPresetFolder(item),
+          item.external ? "外部预设" : "我的预设",
+        ].filter(Boolean),
+        category: localPresetFolder(item) || item.category || "",
+        source: item.source || (item.external ? "外部预设" : "我的预设"),
+        _item: item,
+      };
     }
+    return {
+      id: item.matchName || String(index),
+      name: effectDisplayName(item),
+      aliases: [
+        item.name,
+        item.nameZh,
+        item.nameEn,
+        item.displayName,
+        item.matchName,
+        item.plugin,
+        item.category,
+        item.categoryZh,
+        item.categoryEn,
+      ].filter(Boolean),
+      category: [item.category, item.categoryZh, item.categoryEn].filter(Boolean).join(" "),
+      source: [item.plugin, effectGroupLabel(item)].filter(Boolean).join(" "),
+      _item: item,
+    };
+  });
+  if (window.DreamEngineSearch && typeof window.DreamEngineSearch.search === "function") {
+    return window.DreamEngineSearch.search(q, records).map((entry) => entry.record._item);
+  }
+  const needle = q.toLowerCase();
+  return records
+    .filter((record) => [record.name].concat(record.aliases, record.category, record.source).join(" ").toLowerCase().includes(needle))
+    .map((record) => record._item);
+}
+function visiblePresets() {
+  const filtered = state.presets.filter((item) => {
     if (state.presetCategory === "__favorites__") return isPresetFavorite(item.path);
     if (state.presetCategory === "__uncategorized__") {
       return !item.external && !localPresetFolder(item);
@@ -877,6 +1045,7 @@ function visiblePresets() {
     }
     return state.presetCategory === "all";
   });
+  return searchItemsForHub(filtered, state.query, "preset");
 }
 function renderPresets() {
   const grid = $("grid");
@@ -1565,8 +1734,7 @@ function effectGroups() {
 }
 
 function visibleEffects() {
-  const query = state.effectQuery.trim().toLowerCase();
-  return state.effects.filter((item) => {
+  const filtered = state.effects.filter((item) => {
     if (state.effectCategory !== "all") {
       const category = effectCategoryKey(item);
       if (state.effectCategory === "__favorites__") {
@@ -1577,25 +1745,10 @@ function visibleEffects() {
         return false;
       }
     }
-    if (!query) return true;
-    const haystack = [
-      item.name,
-      item.nameZh,
-      item.nameEn,
-      item.matchName,
-      item.displayName,
-      item.category,
-      item.categoryZh,
-      item.categoryEn,
-      item.plugin,
-    ]
-      .filter(Boolean)
-      .join(" ")
-      .toLowerCase();
-    return haystack.includes(query);
+    return true;
   });
+  return searchItemsForHub(filtered, state.effectQuery, "effect");
 }
-
 function effectCategoryRow(id, label, count) {
   const li = document.createElement("li");
   const button = document.createElement("button");
@@ -2756,6 +2909,11 @@ function bind() {
     if (event.target === $("presetDeleteDialog")) closePresetDelete();
   });
   $("presetRenameForm").addEventListener("submit", savePresetRename);
+  $("presetPreviewForm").addEventListener("submit", submitPresetPreview);
+  $("presetPreviewCancel").addEventListener("click", closePresetPreviewDialog);
+  $("presetPreviewDialog").addEventListener("mousedown", (event) => {
+    if (event.target === $("presetPreviewDialog")) closePresetPreviewDialog();
+  });
   $("presetRenameCancel").addEventListener("click", closePresetRename);
   $("presetRenameDialog").addEventListener("mousedown", (event) => {
     if (event.target === $("presetRenameDialog")) closePresetRename();
@@ -2763,6 +2921,7 @@ function bind() {
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
+    if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
     if (event.key === "Escape") hideCategoryMenu();
   });
 

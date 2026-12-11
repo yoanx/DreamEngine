@@ -82,4 +82,47 @@ function mergeWebpBuffers(buffers, options) {
   return Buffer.concat([riff, body]);
 }
 
-module.exports = { mergeWebpBuffers, imageChunks };
+
+/** 逐帧写入动画 WebP；长 PNG 序列不会把所有帧同时留在内存里。 */
+function writeAnimatedWebp(file, framePaths, options) {
+  const fs = require("node:fs");
+  const width = Number(options && options.width) || 0;
+  const height = Number(options && options.height) || 0;
+  if (!width || !height) throw new Error("合并动画 WebP 需要显式 width/height");
+  const delayMs = Math.max(10, Math.round(Number(options && options.delayMs) || 42));
+  const loop = Number.isFinite(options && options.loop) ? options.loop : 0;
+  const fd = fs.openSync(file, "w");
+  const write = (buf) => fs.writeSync(fd, buf);
+  try {
+    write(Buffer.from("RIFF", "latin1"));
+    write(Buffer.alloc(4));
+    write(Buffer.from("WEBP", "latin1"));
+    write(chunk("VP8X", Buffer.concat([
+      Buffer.from([0x02, 0, 0, 0]),
+      u24(width - 1), u24(height - 1),
+    ])));
+    write(chunk("ANIM", Buffer.concat([
+      Buffer.from([0, 0, 0, 0]),
+      Buffer.from([loop & 0xff, (loop >> 8) & 0xff]),
+    ])));
+    for (const framePath of framePaths) {
+      const buf = fs.readFileSync(framePath);
+      const { vp, alph } = imageChunks(buf);
+      const inner = alph
+        ? [chunk("ALPH", alph), chunk(vp.tag, vp.payload)]
+        : [chunk(vp.tag, vp.payload)];
+      write(chunk("ANMF", Buffer.concat([
+        u24(0), u24(0), u24(width - 1), u24(height - 1), u24(delayMs),
+        Buffer.from([0x02]),
+        ...inner,
+      ])));
+    }
+    const size = fs.fstatSync(fd).size - 8;
+    const riffSize = Buffer.alloc(4);
+    riffSize.writeUInt32LE(size, 0);
+    fs.writeSync(fd, riffSize, 0, 4, 4);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+module.exports = { mergeWebpBuffers, writeAnimatedWebp, imageChunks };

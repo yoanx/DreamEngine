@@ -419,6 +419,12 @@ function migratePreviewRoot(paths, targetRoot) {
   const presetPanel = readDoc(path.join(paths.dataDir, "preset_manifest.json"));
   const presetPlugin = readDoc(path.join(paths.dataDir, "preset_plugin_manifest.json"));
   const bundledPreset = readDoc(path.join(paths.dataDir, "bundled_preset_manifest.json"));
+  const customEntry = readDoc(paths.presetCustomPreviews);
+  const customWrapper = {
+    items: customEntry.doc && customEntry.doc.items && typeof customEntry.doc.items === "object"
+      ? Object.values(customEntry.doc.items)
+      : [],
+  };
   const mappings = new Map();
   const files = new Map();
   migrationContext = { paths, oldRoot, targetRoot: target };
@@ -428,11 +434,12 @@ function migratePreviewRoot(paths, targetRoot) {
     collectDoc(presetPanel.doc, PRESETS, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings, files);
     collectDoc(presetPlugin.doc, PRESETS, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings, files);
     collectDoc(bundledPreset.doc, PRESETS, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings, files);
+    collectDoc(customWrapper, PRESETS, ["webpSrc", "stillSrc"], [], mappings, files);
   } finally {
     migrationContext = null;
   }
 
-  const entries = [effectPlugin, builtin, presetPanel, presetPlugin, bundledPreset];
+  const entries = [effectPlugin, builtin, presetPanel, presetPlugin, bundledPreset, customEntry];
   const tsvEntries = ["previews.tsv", "plugin_previews.tsv"].map((name) => {
     const file = path.join(paths.dataDir, name);
     return { file, text: fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "" };
@@ -461,6 +468,14 @@ function migratePreviewRoot(paths, targetRoot) {
     remapDoc(presetPanel.doc, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings);
     remapDoc(presetPlugin.doc, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings);
     remapDoc(bundledPreset.doc, ["src", "frameSrc", "webpSrc", "stillSrc"], [], mappings);
+    remapDoc(customWrapper, ["webpSrc", "stillSrc"], [], mappings);
+    if (customEntry.doc) {
+      const items = {};
+      for (const item of customWrapper.items) {
+        if (item && item.path) items[path.resolve(item.path).toLowerCase()] = item;
+      }
+      customEntry.doc.items = items;
+    }
     for (const entry of entries) writeDoc(entry);
 
     for (const tsv of tsvEntries) {
@@ -513,6 +528,7 @@ module.exports = {
   readSettings,
   defaultRoot,
   currentRoot,
+  isInside,
   resolveFile,
   logicalValue,
   storageInfo,

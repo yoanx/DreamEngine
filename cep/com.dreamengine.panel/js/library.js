@@ -43,6 +43,10 @@ var AEV_Library = (function () {
     // 左侧栏选中的分类键（空 = 全部）
     category: "",
     effectFavoritesOnly: false,
+    recentEffectsOnly: false,
+    recentEffectIds: {},
+    recentPresetIds: {},
+    presetRecentOnly: false,
     // AE 菜单里的分类顺序（从 catalog 首次出现顺序推导）
     categoryOrder: [],
     // 效果 / 预设 / 素材各自保存方块尺寸（px）
@@ -606,6 +610,8 @@ var AEV_Library = (function () {
           setStatus(message, true);
           return;
         }
+        recordRecent("effects", item.matchName);
+        render();
         setStatus(
           (state.lang === "zh" ? "已把「" : "Added ") +
             label +
@@ -618,8 +624,29 @@ var AEV_Library = (function () {
     );
   }
 
+  function recentIdsFor(kind, items, idGetter) {
+    var valid = {};
+    var ids = {};
+    for (var i = 0; i < items.length; i++) {
+      var id = String(idGetter(items[i]) || "");
+      if (id) valid[id] = true;
+    }
+    if (window.AEV_Recent && typeof window.AEV_Recent.list === "function") {
+      var rows = window.AEV_Recent.list(kind, Object.keys(valid));
+      for (var r = 0; r < rows.length; r++) ids[rows[r]] = true;
+    }
+    return ids;
+  }
+
+  function recordRecent(kind, id) {
+    if (!window.AEV_Recent || typeof window.AEV_Recent.record !== "function") return;
+    window.AEV_Recent.record(kind, id);
+    if (kind === "effects") state.recentEffectIds[String(id)] = true;
+    else state.recentPresetIds[String(id)] = true;
+  }
   function render() {
     stopAllPreviewPlayback();
+    state.recentEffectIds = recentIdsFor("effects", state.items, function (item) { return item.matchName; });
     var visible = AEV_ViewModel.filterItems(state.items, {
       lang: state.lang,
       query: state.query
@@ -642,8 +669,15 @@ var AEV_Library = (function () {
       }
       visible = favoriteItems;
     }
-    // 固定按 AE 分类排列（分类顺序来自 catalog）
-    visible = AEV_ViewModel.sortItems(visible, "category", state.lang);
+    if (state.recentEffectsOnly) {
+      var recentItems = [];
+      for (var rf = 0; rf < visible.length; rf++) {
+        if (state.recentEffectIds[visible[rf].matchName]) recentItems.push(visible[rf]);
+      }
+      visible = recentItems;
+    }
+    // 有搜索词时保留搜索评分顺序；无搜索词时按 AE 分类排列。
+    if (!state.query) visible = AEV_ViewModel.sortItems(visible, "category", state.lang);
 
     var grid = byId("previewGrid");
     var empty = byId("emptyState");
@@ -699,6 +733,20 @@ var AEV_Library = (function () {
     }
   }
 
+  function recentCategoryButton(count) {
+    var li = document.createElement("li");
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "category-item recent-category" + (state.recentEffectsOnly ? " active" : "");
+    button.appendChild(textSpan("category-label", L("recent.filter")));
+    button.appendChild(textSpan("category-count", String(count)));
+    button.addEventListener("click", function () {
+      state.recentEffectsOnly = !state.recentEffectsOnly;
+      render();
+    });
+    li.appendChild(button);
+    return li;
+  }
   function categoryButton(key, label, count, active, favoriteRow) {
     var li = document.createElement("li");
     var button = document.createElement("button");
@@ -1397,6 +1445,42 @@ var AEV_Library = (function () {
     return false;
   }
 
+  function searchPresetItems(items, query) {
+    var text = String(query || "").trim();
+    if (!text) return items;
+    var Search = typeof window !== "undefined" ? window.DreamEngineSearch : null;
+    if (Search && typeof Search.search === "function") {
+      var records = [];
+      for (var i = 0; i < items.length; i++) {
+        var item = items[i];
+        records.push({
+          id: item.path || String(i),
+          name: item.name,
+          aliases: [
+            item.category,
+            item.source,
+            item.folderPath,
+            item.external ? "外部预设" : "我的预设"
+          ].filter(Boolean),
+          category: item.folderPath || item.category || "",
+          source: item.source || (item.external ? "外部预设" : "我的预设"),
+          _item: item
+        });
+      }
+      return Search.search(text, records).map(function (entry) {
+        return entry.record._item;
+      });
+    }
+    var needle = text.toLowerCase();
+    var fallback = [];
+    for (var f = 0; f < items.length; f++) {
+      var row = items[f];
+      if (String(row.name + " " + row.category + " " + row.source).toLowerCase().indexOf(needle) !== -1) {
+        fallback.push(row);
+      }
+    }
+    return fallback;
+  }
   // 最近一次渲染侧栏用的预设集合：展开/收起时只重绘侧栏，不重建卡片
   var lastPresetBase = [];
 
@@ -1404,15 +1488,8 @@ var AEV_Library = (function () {
     stopAllPreviewPlayback();
     var list = byId("presetList");
     if (!list) return;
-    var query = String(state.presetQuery || "").toLowerCase();
-    var base = [];
-    for (var b = 0; b < state.presets.length; b++) {
-      var baseItem = state.presets[b];
-      if (query && String(baseItem.name + " " + baseItem.category).toLowerCase().indexOf(query) === -1) {
-        continue;
-      }
-      base.push(baseItem);
-    }
+    state.recentPresetIds = recentIdsFor("presets", state.presets, function (item) { return item.path; });
+    var base = searchPresetItems(state.presets, state.presetQuery);
     lastPresetBase = base;
     renderPresetSidebar(base);
 
@@ -1443,12 +1520,15 @@ var AEV_Library = (function () {
         continue;
       }
       if (state.presetFavoritesOnly && !isFavorite("presets", presetItem.path)) continue;
+      if (state.presetRecentOnly && !state.recentPresetIds[presetItem.path]) continue;
       visible.push(presetItem);
     }
-    var locale = state.lang === "zh" ? "zh-Hans-CN" : "en";
-    visible.sort(function (a, c) {
-      return String(a.name).localeCompare(String(c.name), locale);
-    });
+    if (!state.presetQuery) {
+      var locale = state.lang === "zh" ? "zh-Hans-CN" : "en";
+      visible.sort(function (a, c) {
+        return String(a.name).localeCompare(String(c.name), locale);
+      });
+    }
 
     function createPresetCard(item) {
       var card = document.createElement("div");
@@ -1686,6 +1766,7 @@ var AEV_Library = (function () {
     if (!list) return;
     list.textContent = "";
     var favoriteCount = 0;
+    var recentCount = 0;
     var uncategorized = 0;
     var aeCounts = {};
     var userTotal = 0;
@@ -1698,6 +1779,7 @@ var AEV_Library = (function () {
     }
     for (var i = 0; i < items.length; i++) {
       if (isFavorite("presets", items[i].path)) favoriteCount++;
+      if (state.recentPresetIds[items[i].path]) recentCount++;
       if (items[i].external) {
         if (isUserPreset(items[i])) {
           userTotal++;
@@ -1731,6 +1813,11 @@ var AEV_Library = (function () {
     list.appendChild(presetSidebarRow(
       "__favorites__", L("favorites.filter"), favoriteCount, true
     ));
+    if (recentCount) {
+      list.appendChild(presetSidebarRow(
+        "__recent__", L("recent.filter"), recentCount, false, null, true
+      ));
+    }
     list.appendChild(presetSidebarRow(
       "all", L("preset.allCategories"), items.length, false
     ));
@@ -1881,19 +1968,22 @@ var AEV_Library = (function () {
     return li;
   }
 
-  function presetSidebarRow(id, label, count, favoriteRow, category) {
+  function presetSidebarRow(id, label, count, favoriteRow, category, recentRow) {
     var li = document.createElement("li");
     var button = document.createElement("button");
     button.type = "button";
     button.className = "category-item" +
       (favoriteRow ? " favorite-category" : "") +
-      ((favoriteRow ? state.presetFavoritesOnly : state.presetCategory === id) ? " active" : "");
+      (recentRow ? " recent-category" : "") +
+      ((favoriteRow ? state.presetFavoritesOnly : recentRow ? state.presetRecentOnly : state.presetCategory === id) ? " active" : "");
     button.appendChild(textSpan("category-label", label));
     button.appendChild(textSpan("category-count", String(count)));
     button.addEventListener("click", function () {
       if (favoriteRow) {
         state.presetFavoritesOnly = !state.presetFavoritesOnly;
         state.presetCategory = "all";
+      } else if (recentRow) {
+        state.presetRecentOnly = !state.presetRecentOnly;
       } else {
         state.presetCategory = id;
       }
@@ -2108,6 +2198,8 @@ var AEV_Library = (function () {
         function (applyResult) {
           var data = parseEngineResult(applyResult);
           if (data && data.status === "ok" && data.best) {
+            recordRecent("presets", item.path);
+            renderPresetList();
             setStatus(L("preset.applied", [item.name, data.best.kind, data.best.effects]), false);
             checkPresetDependencies(ctx.comp);
           } else {

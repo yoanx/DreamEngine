@@ -294,3 +294,38 @@ test("预设 WebP 帧序列迁移时保留每一帧的编号", () => {
   assert.ok(fs.existsSync(path.join(previewPaths.currentRoot(paths), "presets", "preset-one", "preset_001_0000.webp")));
   assert.ok(fs.existsSync(path.join(previewPaths.currentRoot(paths), "presets", "preset-one", "preset_001_0001.webp")));
 });
+
+test("切换预览根目录会迁移自定义预览元数据和文件", () => {
+  const { root, paths } = workspace();
+  const target = path.join(root, "custom-root");
+  const preset = path.join(paths.presets, "custom.ffx");
+  const source = path.join(paths.dataDir, "previews/presets/custom/demo/preview.webp");
+  fs.mkdirSync(path.dirname(preset), { recursive: true });
+  fs.writeFileSync(preset, "ffx");
+  write(source, "webp");
+  writeJson(paths.presetCustomPreviews, {
+    version: 1,
+    items: {
+      [path.resolve(preset).toLowerCase()]: {
+        path: preset,
+        format: "webp-animated",
+        webpSrc: "previews/presets/custom/demo/preview.webp",
+        stillSrc: "",
+        width: 720,
+        height: 720,
+        fps: 24,
+        frames: 24,
+        duration: 1,
+      },
+    },
+  });
+  const result = previewPaths.migratePreviewRoot(paths, target);
+  assert.equal(result.ok, true);
+  const moved = path.join(target, "presets/custom/demo/preview.webp");
+  assert.ok(fs.existsSync(moved));
+  assert.equal(fs.existsSync(source), false);
+  const doc = readJson(paths.presetCustomPreviews);
+  const row = Object.values(doc.items)[0];
+  assert.equal(row.webpSrc, "previews/presets/custom/demo/preview.webp");
+  fs.rmSync(root, { recursive: true, force: true });
+});

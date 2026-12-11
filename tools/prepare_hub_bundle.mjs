@@ -5,6 +5,7 @@
 
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve, sep } from "node:path";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -12,6 +13,8 @@ const HUB = resolve(ROOT, "hub");
 const RELEASE = resolve(HUB, "build/release");
 const BUILD_DIR = resolve(HUB, "build");
 const PANEL_SRC = resolve(ROOT, "cep/com.dreamengine.panel");
+const searchSync = spawnSync(process.execPath, [resolve(ROOT, "tools/sync_search_assets.mjs")], { stdio: "inherit" });
+if (searchSync.status !== 0) throw new Error("search asset sync failed");
 const L1_SRC = resolve(ROOT, "dist/L1");
 const PRESET_SRC = resolve(ROOT, "dist/presets");
 const PREVIEW_SRC = resolve(ROOT, "dist/previews");

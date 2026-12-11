@@ -19,6 +19,8 @@ const { findAfterFX, bestAfterFX, isAERunning } = require("./core/ae");
 const presets = require("./core/presets");
 const presetSources = require("./core/preset_sources");
 const presetCategories = require("./core/preset_categories");
+const customPreviews = require("./core/custom_previews");
+const customPreviewImport = require("./core/custom_preview_import");
 const uiPrefs = require("./core/ui_prefs");
 const install = require("./core/install");
 const { RenderJob } = require("./core/render");
@@ -57,6 +59,7 @@ let dumpJob = null;
 let guardJob = null;
 // 本次属性获取的 AE 版本，合并缓存时写进每组 meta
 let dumpContext = { ae: "", aeVersion: "", aeMajor: 0 };
+let customPreviewJob = null;
 let previewBuildRunning = false;
 let previewBuildQueued = false;
 let previewBuildLastKey = "";
@@ -384,6 +387,44 @@ function registerIpc() {
   ipcMain.handle("presets:importPaths", (_event, files, category) =>
     presets.importFiles(files || [], paths, category || ""),
   );
+  ipcMain.handle("presets:customPreviewPick", async () => {
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: "选择自定义预设预览",
+      buttonLabel: "选择",
+      properties: ["openFile"],
+      filters: [
+        { name: "视频、PNG 序列包或图片", extensions: ["mp4", "zip", "png", "jpg", "jpeg"] },
+        { name: "MP4 视频", extensions: ["mp4"] },
+        { name: "PNG 序列压缩包", extensions: ["zip"] },
+        { name: "图片", extensions: ["png", "jpg", "jpeg"] },
+      ],
+    });
+    if (picked.canceled || !picked.filePaths.length) return { ok: false, reason: "cancelled" };
+    const filePath = picked.filePaths[0];
+    return { ok: true, filePath, ext: path.extname(filePath).toLowerCase() };
+  });
+  ipcMain.handle("presets:customPreviewImport", async (_event, payload = {}) => {
+    const target = String(payload.target || "");
+    const source = String(payload.source || "");
+    if (!target || !source) return { ok: false, reason: "missing_input" };
+    if (customPreviewJob) return { ok: false, reason: "already_running" };
+    const controller = new AbortController();
+    customPreviewJob = controller;
+    try {
+      return await customPreviewImport.importFile(paths, target, source, {
+        fps: Number(payload.fps) || 0,
+        signal: controller.signal,
+      });
+    } finally {
+      customPreviewJob = null;
+    }
+  });
+  ipcMain.handle("presets:customPreviewCancel", () => {
+    if (!customPreviewJob) return { ok: false, reason: "not_running" };
+    customPreviewJob.abort();
+    return { ok: true };
+  });
+  ipcMain.handle("presets:customPreviewRemove", (_event, target) => customPreviews.remove(paths, target));
   ipcMain.handle("presets:packageImport", async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "导入 DreamEngine 预设包",
@@ -406,12 +447,17 @@ function registerIpc() {
     return presetPackage.exportPresets(paths, result.filePath, options || {});
   });
 
-  ipcMain.handle("presets:delete", (_event, target) => presets.removePreset(target, paths));
+  ipcMain.handle("presets:delete", (_event, target) => {
+    const result = presets.removePreset(target, paths);
+    if (result && result.ok) customPreviews.remove(paths, target);
+    return result;
+  });
   ipcMain.handle("presets:rename", (_event, target, name) => {
     const renamed = presets.renamePreset(target, name, paths);
     if (!renamed.ok || renamed.unchanged) return renamed;
     presetCategories.movePath(paths, renamed.previousPath, renamed.path);
     presets.remapPreviewReferences(paths, renamed.previousPath, renamed.path, renamed.name);
+    customPreviews.move(paths, renamed.previousPath, renamed.path);
     return renamed;
   });
   ipcMain.handle("presets:clearRender", (_event, target) => presets.clearPreview(target, paths));
@@ -435,6 +481,7 @@ function registerIpc() {
       for (const move of result.moves || []) {
         presetCategories.movePath(paths, move.previousPath, move.path);
         presets.remapPreviewReferences(paths, move.previousPath, move.path, path.basename(move.path, ".ffx"));
+        customPreviews.move(paths, move.previousPath, move.path);
       }
     }
     return result;
@@ -448,6 +495,7 @@ function registerIpc() {
     if (!result.unchanged) {
       presetCategories.movePath(paths, result.previousPath, result.path);
       presets.remapPreviewReferences(paths, result.previousPath, result.path, path.basename(result.path, ".ffx"));
+      customPreviews.move(paths, result.previousPath, result.path);
     }
     return { ...result, doc: presetCategories.read(paths) };
   });
@@ -1312,6 +1360,7 @@ if (!gotLock) {
     if (pluginJob && pluginJob.isRunning()) pluginJob.stop();
     if (dumpJob && dumpJob.isRunning()) dumpJob.stop();
     if (manualRunner && manualRunner.isRunning()) manualRunner.stop();
+    if (customPreviewJob) customPreviewJob.abort();
     if (process.platform !== "darwin") app.quit();
   });
 
@@ -1321,5 +1370,6 @@ if (!gotLock) {
     if (pluginJob && pluginJob.isRunning()) pluginJob.stop();
     if (dumpJob && dumpJob.isRunning()) dumpJob.stop();
     if (manualRunner && manualRunner.isRunning()) manualRunner.stop();
+    if (customPreviewJob) customPreviewJob.abort();
   });
 }

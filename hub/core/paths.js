@@ -36,6 +36,7 @@ function createPaths(opts = {}) {
     presets: path.join(userRoot, "presets"),
     backgrounds: path.join(userRoot, "backgrounds"),
     presetCategories: path.join(userRoot, "preset_categories.json"),
+    presetCustomPreviews: path.join(userRoot, "preset_custom_previews.json"),
     /* 面板界面语言等 UI 偏好：Hub 设置页写，AE 面板启动时读 */
     uiPrefs: path.join(userRoot, "ui_prefs.json"),
     /* 安装时检测到的 AE 脚本写入/网络权限报告 */

@@ -77,3 +77,14 @@ MIT 声明，**no actual `LICENSE` file** 存在于仓库根目录，也没有�
 
 字体不随仓库分发：面板与 Hub 使用系统已安装的思源黑体（Noto Sans SC），
 缺失时回退微软雅黑。
+
+---
+
+## 3. 运行时依赖
+
+| 组件 | 用途 | 许可 | 来源 |
+|---|---|---|---|
+| pinyin-pro | 中文转拼音、全拼和首字母搜索 | MIT | `https://github.com/zh-lx/pinyin-pro` |
+| ffmpeg-static | Hub 内置 MP4 转 WebP 的 FFmpeg Windows 可执行文件 | GPL-3.0-or-later（随包二进制） | `https://github.com/eugeneware/ffmpeg-static` |
+
+`ffmpeg-static` 的 Windows 二进制及其许可证文本随 Hub 安装包分发；源码与许可证信息以上游仓库和安装包内的 `ffmpeg.exe.LICENSE`、`ffmpeg.exe.README` 为准。
