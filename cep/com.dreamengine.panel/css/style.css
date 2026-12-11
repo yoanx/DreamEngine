@@ -34,6 +34,21 @@
   --card-text-pad: 5px;
   --card-text-gap: 3px;
 }
+:root[data-theme="light"] {
+  color-scheme: dark;
+  --bg: #141619;
+  --surface: #1b1e22;
+  --surface-2: #23272c;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  --text: #f0f0ed;
+  --muted: #a3aab0;
+  --faint: #767e85;
+  --accent: #e85d8f;
+  --accent-soft: rgba(232, 93, 143, 0.16);
+  --danger: #d07a7a;
+  --ok: #6fa37b;
+}
 
 * {
   box-sizing: border-box;
@@ -3107,3 +3122,96 @@ main {
  *   .material-folder-count  靠 margin-left:auto 贴右侧（「101 项」这类计数） */
 .no-flex-gap .topbar > .view-switch { margin-left: 24px; }
 .no-flex-gap .material-folder-row > .material-folder-count { margin-left: auto; }
+
+/* Elevated dark theme for the AE panel: slightly lifted black with pink controls. */
+:root[data-theme="light"] .brand-mark,
+:root[data-theme="light"] .about-logo {
+  background: #101214;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+:root[data-theme="light"] .view-tab.active {
+  background: var(--accent);
+  color: #111111;
+}
+:root[data-theme="light"] .view-tab.active::after {
+  background: var(--accent);
+  box-shadow: none;
+}
+:root[data-theme="light"] .view-tab.active::before { display: none; }
+:root[data-theme="light"] .category-item { color: var(--muted); }
+:root[data-theme="light"] .category-item:hover,
+:root[data-theme="light"] .category-item.active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+:root[data-theme="light"] .material-category-button:hover,
+:root[data-theme="light"] .material-category-button:active,
+:root[data-theme="light"] .material-category-button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+:root[data-theme="light"] .mode-box-btn,
+:root[data-theme="light"] .action-button,
+:root[data-theme="light"] .category-editor button,
+:root[data-theme="light"] .curve-view .curve-tool-button.active:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-view-toggle[aria-pressed="true"],
+:root[data-theme="light"] .curve-view .preset-chip.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #111111;
+}
+:root[data-theme="light"] .action-button:hover:not(:disabled),
+:root[data-theme="light"] .category-editor button:hover,
+:root[data-theme="light"] .mode-box-btn:hover {
+  border-color: #f06f9b;
+  background: #f06f9b;
+  color: #111111;
+}
+:root[data-theme="light"] .curve-view .curve-view-toggle:hover:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-action-btn:hover:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-tool-button:hover:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-toolbar-arrow:hover:not(:disabled),
+:root[data-theme="light"] .curve-view .preset-chip:hover,
+:root[data-theme="light"] .curve-view .action-button:hover:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-view-toggle:active:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-action-btn:active:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-tool-button:active:not(:disabled),
+:root[data-theme="light"] .curve-view .curve-toolbar-arrow:active:not(:disabled),
+:root[data-theme="light"] .curve-view .preset-chip:active,
+:root[data-theme="light"] .curve-view .action-button:active:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+:root[data-theme="light"] .curve-view .preset-chip:hover .preset-name,
+:root[data-theme="light"] .curve-view .preset-chip.active .preset-name { color: #111111; }
+:root[data-theme="light"] .preset-category-menu button:hover,
+:root[data-theme="light"] .preset-category-menu button.active { background: rgba(255, 255, 255, .06); }
+:root[data-theme="light"] .thumb,
+:root[data-theme="light"] .material-preview,
+:root[data-theme="light"] .material-card.image .material-preview,
+:root[data-theme="light"] .material-card.project .material-preview {
+  background: #101214;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+:root[data-theme="light"] .card-plus {
+  border-color: var(--border-strong);
+  background: rgba(20, 22, 25, .92);
+  color: var(--text);
+}
+:root[data-theme="light"] .card-plus:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #111111;
+}
+:root[data-theme="light"] .material-folder-back,
+:root[data-theme="light"] .material-folder-back::after { background: #30343a; }
+:root[data-theme="light"] .material-folder-sheet { border-color: rgba(255, 255, 255, .10); }
+:root[data-theme="light"] .material-folder-sheet-3 { background: #5d6369; }
+:root[data-theme="light"] .material-folder-sheet-2 { background: #4a4f55; }
+:root[data-theme="light"] .material-folder-sheet-1 { background: #3a3f45; }
+:root[data-theme="light"] .material-kind { color: var(--muted); }
+:root[data-theme="light"] .materials-head.is-stuck::after {
+  background: linear-gradient(to bottom, rgba(0, 0, 0, .30), rgba(0, 0, 0, 0));
+}

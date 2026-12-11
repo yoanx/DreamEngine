@@ -557,6 +557,8 @@ test("NSIS 安装和卸载复用脚本，卸载清理范围覆盖 CEP 本地存�
   assert.match(nsis, /-PanelLang/);
   assert.match(installer, /ae-script-permission\.json/);
   assert.match(installer, /ui_prefs\.json/);
+  assert.match(installer, /theme = "dark"/);
+  assert.match(installer, /existing\.theme/);
   assert.match(installer, /generate_plugin_effects\.ps1/);
   assert.match(installer, /-CatalogOnly/);
   assert.match(installer, /Test-AeRunning/);

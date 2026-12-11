@@ -2283,7 +2283,12 @@ var AEV_Library = (function () {
    * 界面语言由 Hub 的设置页统一管理：读 <文档>/DreamEngine/ui_prefs.json。
    * 面板自己没有设置页，也没有本地语言开关。
    */
-  function loadPanelLanguage() {
+  function applyPanelTheme(theme) {
+    var value = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", value);
+  }
+
+  function loadPanelPreferences() {
     if (!window.Bridge || typeof Bridge.readTextFile !== "function") return;
     Bridge.getDocsPath(function (docs) {
       if (!docs) return;
@@ -2297,6 +2302,7 @@ var AEV_Library = (function () {
         } catch (e) {
           return;
         }
+        applyPanelTheme(doc && doc.theme);
         var lang = doc && String(doc.panelLang || "");
         if (lang !== "zh" && lang !== "en") return;
         if (lang === state.lang) return;
@@ -2361,16 +2367,22 @@ var AEV_Library = (function () {
     // 首屏：把 data-i18n 的静态文案对齐到当前语言（默认中文，等价于无操作）
     if (typeof AEV_applyI18n === "function") AEV_applyI18n(state.lang);
     // 语言在 Hub 设置页里改，面板启动时读一次共享配置
-    loadPanelLanguage();
+    loadPanelPreferences();
 
     byId("tabEffects").addEventListener("click", function () { setView("effects"); });
     byId("tabPresets").addEventListener("click", function () { setView("presets"); });
     byId("tabCurve").addEventListener("click", function () { setView("curve"); });
     byId("tabMaterials").addEventListener("click", function () { setView("materials"); });
     bindViewSearch();
-    window.addEventListener("focus", refreshPresetPreviews);
+    window.addEventListener("focus", function () {
+      refreshPresetPreviews();
+      loadPanelPreferences();
+    });
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden) refreshPresetPreviews();
+      if (!document.hidden) {
+        refreshPresetPreviews();
+        loadPanelPreferences();
+      }
     });
     // Esc 关右键菜单与删除确认
     document.addEventListener("keydown", function (event) {

@@ -9,9 +9,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const LANGS = ["zh", "en"];
+const THEMES = ["dark", "light"];
 
 function emptyDoc() {
-  return { version: 1, panelLang: "zh", aeExe: "" };
+  return { version: 1, panelLang: "zh", theme: "dark", aeExe: "" };
 }
 
 function read(paths) {
@@ -29,9 +30,11 @@ function read(paths) {
     return emptyDoc();
   }
   const lang = String((doc && doc.panelLang) || "");
+  const theme = String((doc && doc.theme) || "");
   return {
     version: 1,
     panelLang: LANGS.includes(lang) ? lang : "zh",
+    theme: THEMES.includes(theme) ? theme : "dark",
     aeExe: String((doc && doc.aeExe) || "").trim(),
   };
 }
@@ -47,6 +50,15 @@ function setPanelLang(paths, lang) {
   if (!LANGS.includes(value)) return { ok: false, reason: "invalid_lang", doc: read(paths) };
   const doc = read(paths);
   doc.panelLang = value;
+  write(paths, doc);
+  return { ok: true, doc };
+}
+
+function setTheme(paths, theme) {
+  const value = String(theme || "");
+  if (!THEMES.includes(value)) return { ok: false, reason: "invalid_theme", doc: read(paths) };
+  const doc = read(paths);
+  doc.theme = value;
   write(paths, doc);
   return { ok: true, doc };
 }
@@ -77,4 +89,4 @@ function clearAeExe(paths) {
   return { ok: true, doc };
 }
 
-module.exports = { LANGS, read, write, setPanelLang, setAeExe, clearAeExe };
+module.exports = { LANGS, THEMES, read, write, setPanelLang, setTheme, setAeExe, clearAeExe };

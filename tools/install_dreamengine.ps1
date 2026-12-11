@@ -85,11 +85,12 @@ if (-not (Test-Path (Join-Path $extSrc "index.html"))) {
 # 安装器选择的语言同时写入 Hub 与面板共用的偏好文件。
 if (-not $WhatIf -and $PanelLang) {
   New-Item -ItemType Directory -Force -Path $userRoot | Out-Null
-  $prefs = [ordered]@{ version = 1; panelLang = $PanelLang; aeExe = "" }
+  $prefs = [ordered]@{ version = 1; panelLang = $PanelLang; theme = "dark"; aeExe = "" }
   if (Test-Path -LiteralPath $uiPrefsPath) {
     try {
       $existing = Get-Content -LiteralPath $uiPrefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
       if ($existing.aeExe) { $prefs.aeExe = [string]$existing.aeExe }
+      if ($existing.theme -in @("dark", "light")) { $prefs.theme = [string]$existing.theme }
     } catch {}
   }
   [System.IO.File]::WriteAllText(

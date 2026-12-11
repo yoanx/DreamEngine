@@ -808,7 +808,7 @@ test("AE 面板预设预览按路径匹配，并在重新激活时刷新 Hub 索
   assert.match(lib, /function previewForPreset\(item\)/);
   assert.match(lib, /AEV_Prefs\.pathKey\(item && item\.path\)/);
   assert.match(lib, /function refreshPresetPreviews\(/);
-  assert.match(lib, /window\.addEventListener\("focus", refreshPresetPreviews\)/);
+  assert.match(lib, /window\.addEventListener\("focus", function \(\) \{[\s\S]*refreshPresetPreviews\(\);[\s\S]*loadPanelPreferences\(\);/);
   assert.match(lib, /document\.addEventListener\("visibilitychange"/);
 });
 

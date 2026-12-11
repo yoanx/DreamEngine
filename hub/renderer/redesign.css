@@ -632,3 +632,42 @@ body, .topbar, .tabs, .statusbar { background: #000; }
 
 /* 滚动条也保持平面 */
 ::-webkit-scrollbar-thumb { border: 0; border-radius: 0; background: rgba(255, 255, 255, .10); }
+/* Light theme: white surfaces, pink actions, black text. */
+:root[data-theme="light"] body,
+:root[data-theme="light"] .topbar,
+:root[data-theme="light"] .tabs,
+:root[data-theme="light"] .statusbar { background: var(--bg); }
+:root[data-theme="light"] .brand-mark,
+:root[data-theme="light"] .about-logo {
+  background: #ffffff;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+:root[data-theme="light"] .tabs .tab.active::before { background: var(--accent); }
+:root[data-theme="light"] .library-switch-btn.active,
+:root[data-theme="light"] .filter-chip.active { border-bottom-color: var(--accent); }
+:root[data-theme="light"] .card-thumb { background: #f1f1f3; }
+:root[data-theme="light"] .card-body { background: var(--surface); }
+:root[data-theme="light"] .card-thumb::before,
+:root[data-theme="light"] .card-thumb::after { opacity: 0 !important; }
+:root[data-theme="light"] .library-inspector-preview { background: #f1f1f3; }
+:root[data-theme="light"] .about-card { background: #ffffff; }
+:root[data-theme="light"] .about-tagline,
+:root[data-theme="light"] .about-update-copy small,
+:root[data-theme="light"] .about-link-copy small { color: var(--muted); }
+:root[data-theme="light"] .about-link:hover { background: rgba(0, 0, 0, .05); }
+:root[data-theme="light"] .btn.primary,
+:root[data-theme="light"] .library-add-btn,
+:root[data-theme="light"] .selection-bar .btn.primary,
+:root[data-theme="light"] .library-inspector-actions .btn.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #111111;
+}
+:root[data-theme="light"] .btn.primary:hover:not(:disabled),
+:root[data-theme="light"] .library-add-btn:hover,
+:root[data-theme="light"] .selection-bar .btn.primary:hover:not(:disabled),
+:root[data-theme="light"] .library-inspector-actions .btn.primary:hover:not(:disabled) {
+  border-color: #f06f9b;
+  background: #f06f9b;
+  color: #111111;
+}

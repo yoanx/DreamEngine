@@ -280,21 +280,33 @@ function selectedPresetPaths(list) {
   return presets.resolveSelection(paths, list);
 }
 
+function titleBarOverlayFor(theme) {
+  const light = theme === "light";
+  return {
+    color: light ? "#ffffff" : "#000000",
+    symbolColor: light ? "#111111" : "#e7e7e3",
+    height: 40,
+  };
+}
+
+function applyTitleBarTheme(theme) {
+  if (!mainWindow || mainWindow.isDestroyed() || process.platform !== "win32") return;
+  if (typeof mainWindow.setTitleBarOverlay !== "function") return;
+  mainWindow.setTitleBarOverlay(titleBarOverlayFor(theme));
+}
+
 function createWindow() {
+  const theme = uiPrefs.read(paths).theme;
   mainWindow = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 1080,
     minHeight: 680,
-    backgroundColor: "#0a0b0c",
+    backgroundColor: theme === "light" ? "#ffffff" : "#000000",
     show: false,
     title: "DreamEngine Hub",
     titleBarStyle: "hidden",
-    titleBarOverlay: {
-      color: "#0a0b0c",
-      symbolColor: "#e7e7e3",
-      height: 40,
-    },
+    titleBarOverlay: titleBarOverlayFor(theme),
     icon: path.join(__dirname, "assets", "icon.ico"),
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -610,6 +622,11 @@ function registerIpc() {
   /* 面板界面偏好（语言）：面板没有设置页，统一在这里改 */
   ipcMain.handle("ui-prefs:read", () => uiPrefs.read(paths));
   ipcMain.handle("ui-prefs:setPanelLang", (_event, lang) => uiPrefs.setPanelLang(paths, lang));
+  ipcMain.handle("ui-prefs:setTheme", (_event, theme) => {
+    const result = uiPrefs.setTheme(paths, theme);
+    if (result.ok) applyTitleBarTheme(result.doc.theme);
+    return result;
+  });
 
   ipcMain.handle("render:start", (_event, options) => {
     if (!job) return { ok: false, reason: "no_job" };

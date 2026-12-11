@@ -2856,6 +2856,27 @@ function fillSettings(snap) {
   paintSyncStatus();
 }
 
+function applyTheme(theme) {
+  const value = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = value;
+  const select = $("setTheme");
+  if (select) select.value = value;
+}
+
+async function setTheme(theme) {
+  if (!hubHas("setTheme")) {
+    setStatus("主进程尚未提供主题设置接口", true);
+    return;
+  }
+  const result = await window.hub.setTheme(theme);
+  if (!result || !result.ok) {
+    setStatus("保存主题失败：" + ((result && result.reason) || "未知原因"), true);
+    return;
+  }
+  applyTheme(theme);
+  setStatus(theme === "light" ? "已切换为浅色主题" : "已切换为深色主题");
+}
+
 /* 面板没有设置页：语言偏好存在共享的 ui_prefs.json，由 Hub 读写 */
 async function refreshUiPrefs() {
   const select = $("setPanelLang");
@@ -2864,9 +2885,11 @@ async function refreshUiPrefs() {
     const prefs = await window.hub.readUiPrefs();
     const lang = (prefs && prefs.panelLang) || "zh";
     select.value = lang;
+    applyTheme(prefs && prefs.theme);
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
   } catch {
     select.value = "zh";
+    applyTheme("dark");
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage("zh");
   }
 }
@@ -3242,6 +3265,9 @@ function bind() {
   $("setPanelLang").addEventListener("change", (event) => {
     setPanelLanguage(event.target.value);
   });
+  $("setTheme").addEventListener("change", (event) => {
+    setTheme(event.target.value);
+  });
   $("setAeGuard").addEventListener("change", (event) => {
     if (!(window.PreviewFlow && window.PreviewFlow.setAeGuardEnabled)) return;
     window.PreviewFlow.setAeGuardEnabled(!!event.target.checked);
@@ -3276,12 +3302,12 @@ function bind() {
 async function boot() {
   bind();
   if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
+  await refreshUiPrefs();
   const snap = await refreshAeState();
   await loadPresetCategories();
   await loadPresets();
   await loadEffects();
   await refreshPluginCatalog();
-  await refreshUiPrefs();
 
   if (!snap.ext.installed) {
     setStatus("没有检测到已安装的 DreamEngine 面板，先跑安装包里的安装脚本", true);

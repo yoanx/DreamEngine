@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld("hub", {
   /* 面板界面偏好：面板没有设置页，语言在这里统一改 */
   readUiPrefs: () => ipcRenderer.invoke("ui-prefs:read"),
   setPanelLanguage: (lang) => ipcRenderer.invoke("ui-prefs:setPanelLang", lang),
+  setTheme: (theme) => ipcRenderer.invoke("ui-prefs:setTheme", theme),
   listBackgrounds: () => ipcRenderer.invoke("backgrounds:list"),
   addBackground: () => ipcRenderer.invoke("backgrounds:add"),
 

@@ -27,6 +27,22 @@
   --danger: #b07a72;
   --ok: #6f9f7a;
 }
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #f7f7f8;
+  --surface-2: #efeff1;
+  --border: rgba(0, 0, 0, 0.12);
+  --border-strong: rgba(0, 0, 0, 0.24);
+  --text: #111111;
+  --muted: #50565c;
+  --faint: #747b82;
+  --accent: #e85d8f;
+  --accent-soft: rgba(232, 93, 143, 0.14);
+  --danger: #b24d4d;
+  --ok: #4c8a5e;
+  --input: #ffffff;
+}
 
 * { box-sizing: border-box; }
 
