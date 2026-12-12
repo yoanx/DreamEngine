@@ -369,8 +369,10 @@ function setView(name) {
   $("pageTitle").textContent = pageCopy.title;
   const typeSwitch = document.querySelector(".library-switch");
   if (typeSwitch) typeSwitch.hidden = !libraryView;
-  const addPreset = $("btnImport");
-  if (addPreset) addPreset.hidden = target !== "presets";
+  for (const id of ["btnImport", "btnPresetPackageImport", "btnPresetPackageExport"]) {
+    const button = $(id);
+    if (button) button.hidden = target !== "presets";
+  }
   closeToolbarMenus();
   for (const tab of document.querySelectorAll(".tab")) {
     const active = tab.dataset.view === "presets" ? libraryView : tab.dataset.view === target;
@@ -1436,6 +1438,14 @@ function updatePresetSelectionUI() {
   if (selectionText) selectionText.textContent = `已选 ${count} 项`;
   const exportBtn = $("btnPresetPackageExport");
   if (exportBtn) exportBtn.disabled = count === 0;
+  const selectAllBtn = $("btnSelectAllPresets");
+  if (selectAllBtn) {
+    const candidates = visiblePresets();
+    const allSelected = candidates.length > 0 && candidates.every((item) =>
+      state.presetSelection.has(pathKey(item.path)),
+    );
+    selectAllBtn.disabled = candidates.length === 0 || allSelected;
+  }
 
   for (const card of document.querySelectorAll("#grid .card")) {
     const selected = state.presetSelection.has(pathKey(card.dataset.path || ""));
@@ -1446,17 +1456,17 @@ function updatePresetSelectionUI() {
   }
 }
 
-function selectUnrenderedPresets() {
-  const candidates = visiblePresets().filter((item) => !item.rendered);
+function selectAllVisiblePresets() {
+  const candidates = visiblePresets();
   if (!candidates.length) {
-    setStatus("当前筛选下没有未渲染的预设", true);
+    setStatus("当前筛选下没有可选择的预设", true);
     return;
   }
   for (const item of candidates) {
     state.presetSelection.set(pathKey(item.path), item.path);
   }
   updatePresetSelectionUI();
-  setStatus(`已选择 ${candidates.length} 个未渲染预设`);
+  setStatus(`已全选当前筛选的 ${candidates.length} 个预设`);
 }
 
 function clearPresetSelection() {
@@ -1832,6 +1842,14 @@ function updateEffectSelectionUI() {
   if (selectionBar) selectionBar.hidden = count === 0;
   const selectionText = $("effectSelectionText");
   if (selectionText) selectionText.textContent = `已选 ${count} 项`;
+  const selectAllBtn = $("btnSelectAllEffects");
+  if (selectAllBtn) {
+    const candidates = visibleEffects().filter((item) => item.renderable);
+    const allSelected = candidates.length > 0 && candidates.every((item) =>
+      state.effectSelection.has(String(item.matchName || "")),
+    );
+    selectAllBtn.disabled = candidates.length === 0 || allSelected;
+  }
 
   const grid = $("effectGrid");
   if (!grid) return;
@@ -2255,6 +2273,19 @@ function selectUnrenderedEffects() {
   }
   updateEffectSelectionUI();
   setStatus(`已选择 ${candidates.length} 个待渲染效果`);
+}
+
+function selectAllVisibleEffects() {
+  const candidates = visibleEffects().filter((item) => item.renderable);
+  if (!candidates.length) {
+    setStatus("当前筛选下没有可选择的效果", true);
+    return;
+  }
+  for (const item of candidates) {
+    state.effectSelection.set(String(item.matchName || ""), item);
+  }
+  updateEffectSelectionUI();
+  setStatus(`已全选当前筛选的 ${candidates.length} 个效果`);
 }
 
 function clearEffectLibrarySelection() {
@@ -3197,7 +3228,7 @@ function bind() {
     setStatus("已刷新");
   });
 
-  $("btnSelectUnrendered").addEventListener("click", selectUnrenderedPresets);
+  $("btnSelectAllPresets").addEventListener("click", selectAllVisiblePresets);
   $("btnClearSelection").addEventListener("click", clearPresetSelection);
   $("btnRenderSelected").addEventListener("click", renderSelectedPresets);
   $("btnSyncAePresets").addEventListener("click", () => syncAePresets(true));
@@ -3227,6 +3258,7 @@ function bind() {
     if (event.target === $("effectExportDialog")) closeEffectExportDialog();
   });
   $("btnEffectSelectUnrendered").addEventListener("click", selectUnrenderedEffects);
+  $("btnSelectAllEffects").addEventListener("click", selectAllVisibleEffects);
   $("btnEffectClearSelection").addEventListener("click", clearEffectLibrarySelection);
   $("btnEffectRenderSelected").addEventListener("click", renderSelectedEffects);
   $("effectSearch").addEventListener("input", (event) => {

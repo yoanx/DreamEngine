@@ -55,6 +55,8 @@
     </div>
   </div>
   <div class="library-head-actions">
+    <button class="btn ghost" id="btnPresetPackageImport" type="button">导入预设包</button>
+    <button class="btn ghost" id="btnPresetPackageExport" type="button" disabled>导出预设包</button>
     <button class="btn primary library-add-btn" id="btnImport" title="选择一个或多个 .ffx 预设">添加预设</button>
   </div>
 </section>
@@ -89,21 +91,14 @@
             <button class="filter-chip" type="button" data-preset-filter="rendered">已渲染</button>
             <button class="filter-chip" type="button" data-preset-filter="pending">未渲染</button>
           </div>
-          <details class="toolbar-more" data-toolbar-menu>
-            <summary class="tool-icon" title="更多操作" aria-label="更多操作">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-            </summary>
-            <div class="toolbar-menu">
-              <button id="btnSelectUnrendered" type="button">选择未渲染</button>
-              <button id="btnPresetPackageImport" type="button">导入预设包</button>
-              <button id="btnPresetPackageExport" type="button" disabled>导出所选</button>
-              <button id="btnRefresh" type="button">刷新预设库</button>
-            </div>
-          </details>
+          <button class="tool-icon" id="btnRefresh" type="button" title="刷新预设库" aria-label="刷新预设库">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
         </div>
         <div class="selection-bar" id="presetSelectionBar" hidden>
           <strong id="presetSelectionText">已选 0 项</strong>
           <span class="spacer"></span>
+          <button class="btn ghost" id="btnSelectAllPresets" type="button">全选</button>
           <button class="btn ghost" id="btnClearSelection" type="button" disabled>清空</button>
           <button class="btn primary" id="btnRenderSelected" type="button" disabled title="只渲染已勾选的预设">渲染预览 (0)</button>
         </div>
@@ -157,6 +152,7 @@
         <div class="selection-bar" id="effectSelectionBar" hidden>
           <strong id="effectSelectionText">已选 0 项</strong>
           <span class="spacer"></span>
+          <button class="btn ghost" id="btnSelectAllEffects" type="button">全选</button>
           <button class="btn ghost" id="btnEffectClearSelection" type="button" disabled>清空</button>
           <button class="btn primary" id="btnEffectRenderSelected" type="button" disabled title="只渲染已勾选的效果">渲染预览 (0)</button>
         </div>
