@@ -19,6 +19,7 @@ var AEV_Store = (function () {
     var ROOT_NAME = "DreamEngine";
     var PREF_SECTIONS = ["Main Pref Section", "Main Pref Section v2", "Scripting"];
     var PREF_SCRIPTING = "Pref_SCRIPTING_FILE_NETWORK_SECURITY";
+    var tempSeq = 0;
 
     function userRootFolder() {
         return new Folder(Folder.myDocuments.fsName + "/" + ROOT_NAME);
@@ -61,15 +62,67 @@ var AEV_Store = (function () {
         return parent ? !!ensureFolder(parent) : false;
     }
 
+    /** 用临时文件替换目标文件。
+     *  先直接 rename（同目录，部分平台/版本支持覆盖），失败再删目标后重试；
+     *  最后用 copy 兜底，确保目标被删后内容不会彻底丢失。
+     *  返回 true 表示目标文件已经带着新内容存在。
+     */
+    function replaceWithTemp(temp, target) {
+        var done = false;
+        try { done = temp.rename(target.fsName); } catch (e1) { done = false; }
+        if (done) return true;
+
+        // Windows 的 rename 通常不覆盖已有文件：先删目标再改名。
+        // 删不掉（例如被 Hub 打开）说明原文件仍在，直接按失败处理，绝不截断。
+        if (target.exists) {
+            var removed = false;
+            try { removed = target.remove(); } catch (e2) { removed = false; }
+            if (!removed) return false;
+        }
+        try { done = temp.rename(target.fsName); } catch (e3) { done = false; }
+        if (!done && temp.exists) {
+            try { done = temp.copy(target.fsName); } catch (e4) { done = false; }
+        }
+        return done && new File(target.fsName).exists;
+    }
+
+    /** 写文本：先写同目录临时文件，再 rename 替换目标。
+     *  直接 open("w") 会先截断目标，写到一半崩溃/断电就会留下半截文件；
+     *  preset_categories.json 由 Hub 与面板共用，截断写还可能让另一方读到空文档。
+     */
     function writeText(relative, text) {
         var file = fileAt(relative);
         if (!file) return "ERR:用户目录不可创建";
         if (!ensureParentOf(file)) return "ERR:父目录不可创建 " + file.parent.fsName;
 
-        file.encoding = "UTF-8";
-        if (!file.open("w")) return "ERR:打开失败 " + file.fsName;
-        file.write(String(text === undefined || text === null ? "" : text));
-        file.close();
+        var data = String(text === undefined || text === null ? "" : text);
+        var parent = file.parent;
+        tempSeq++;
+        var temp = new File(parent.fsName + "/" + file.name + ".tmp-" +
+            new Date().getTime().toString(36) + "-" + tempSeq);
+        temp.encoding = "UTF-8";
+
+        var opened = false;
+        try { opened = temp.open("w"); } catch (eOpen) { opened = false; }
+        if (!opened) return "ERR:打开失败 " + temp.fsName;
+
+        var wrote = true;
+        try {
+            temp.write(data);
+        } catch (eWrite) {
+            wrote = false;
+        }
+        try { temp.close(); } catch (eClose) {}
+        if (!wrote) {
+            try { if (temp.exists) temp.remove(); } catch (eClean) {}
+            return "ERR:写入失败 " + temp.fsName;
+        }
+
+        if (!replaceWithTemp(temp, file)) {
+            try { if (temp.exists) temp.remove(); } catch (eClean2) {}
+            return "ERR:替换失败 " + file.fsName;
+        }
+        try { if (temp.exists) temp.remove(); } catch (eClean3) {}
         return "OK:" + file.fsName;
     }
 
@@ -81,6 +134,30 @@ var AEV_Store = (function () {
         var text = file.read();
         file.close();
         return text;
+    }
+
+    /** 读取文本，并区分「文件不存在」与「读取失败」。
+     *  readText() 对两种情况都返回空串；需要「读失败时绝不回写空文档」的
+     *  调用方（如 preset_categories）必须用这个版本。
+     *  返回 { ok:true, text:"..." } / { ok:false, missing:true } / { ok:false, missing:false }
+     */
+    function readTextState(relative) {
+        var file = fileAt(relative);
+        if (!file) return { ok: false, missing: false };
+        if (!file.exists) return { ok: false, missing: true };
+        file.encoding = "UTF-8";
+        var opened = false;
+        try { opened = file.open("r"); } catch (eOpen) { opened = false; }
+        if (!opened) return { ok: false, missing: false };
+        var text;
+        try {
+            text = file.read();
+        } catch (eRead) {
+            try { file.close(); } catch (eClose) {}
+            return { ok: false, missing: false };
+        }
+        file.close();
+        return { ok: true, text: String(text === undefined || text === null ? "" : text) };
     }
 
     function appendLine(relative, line) {
@@ -201,6 +278,7 @@ var AEV_Store = (function () {
         folderAt: folderAt,
         writeText: writeText,
         readText: readText,
+        readTextState: readTextState,
         appendLine: appendLine,
         exists: exists,
         removeFile: removeFile,
