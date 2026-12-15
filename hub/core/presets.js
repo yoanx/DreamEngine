@@ -2,7 +2,7 @@
  * presets.js —— 预设库的读写（唯一入口）
  *
  * 三个必须与现有代码对齐的点：
- *   1. 库目录 = <我的文档>/DreamEngine/presets（store.jsx 的 folderAt("presets")）
+ *   1. 库目录默认是 <我的文档>/DreamEngine/presets，可由 preset_settings.json 覆盖
  *   2. 重名规则 = base_1.ffx、base_2.ffx
  *   3. 「是否已有预览」查两份索引：面板生成的 preset_manifest.json
  *      与离线通道的 preset_plugin_manifest.json

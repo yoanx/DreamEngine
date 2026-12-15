@@ -747,11 +747,13 @@ var AEV_Presets = (function () {
 
     /* ---------- 用户自建预设库 ---------- */
 
-    /** 预设库目录：我的文档/DreamEngine/presets */
+    /** 预设库目录：默认我的文档/DreamEngine/presets，可由 Hub 设置覆盖。 */
     function libraryDir() {
         if (typeof AEV_Store !== "undefined") {
             try {
-                var dir = AEV_Store.folderAt("presets");
+                var dir = AEV_Store.presetRootFolder
+                    ? AEV_Store.presetRootFolder()
+                    : AEV_Store.folderAt("presets");
                 if (dir) {
                     if (!dir.exists) dir.create();
                     return dir;

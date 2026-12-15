@@ -150,7 +150,8 @@ $KEEP = @(
   "preset_plugin_manifest.json",
   "preset_plugin_blacklist.json",
   "preset_plugin_previews.tsv",
-  "preview_settings.json"
+  "preview_settings.json",
+  "preset_settings.json"
 )
 
 $dataDst = Join-Path $Target "data"
