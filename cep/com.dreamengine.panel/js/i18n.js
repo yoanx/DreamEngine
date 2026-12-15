@@ -160,7 +160,10 @@ var AEV_I18N = {
 
   /* ---------- 底栏 ---------- */
   "status.ready": ["准备扫描", "Ready"],
-  "status.size": ["方块大小", "Tile size"],
+  "status.columns": ["每行", "Per row"],
+  "status.columnsAria": ["每行卡片数量", "Cards per row"],
+  "status.columnsDown": ["减少每行卡片数", "Fewer cards per row"],
+  "status.columnsUp": ["增加每行卡片数", "More cards per row"],
 
   /* ---------- 状态栏 / 运行消息 ---------- */
   "msg.scanning": ["正在读取效果清单…", "Reading the effect list…"],
