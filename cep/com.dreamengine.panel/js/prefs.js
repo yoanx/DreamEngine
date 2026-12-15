@@ -55,6 +55,9 @@ var AEV_Prefs = (function () {
     if (!doc.thumbSizes || typeof doc.thumbSizes !== "object") {
       doc.thumbSizes = {};
     }
+    if (!doc.thumbColumns || typeof doc.thumbColumns !== "object") {
+      doc.thumbColumns = {};
+    }
     return doc;
   }
 
@@ -86,6 +89,22 @@ var AEV_Prefs = (function () {
     if (!isFinite(value) || value < 48 || value > 180) return false;
     var doc = uiLayoutDoc();
     doc.thumbSizes[kind] = 48 + Math.round((value - 48) / 2) * 2;
+    writeJson(UI_LAYOUT_KEY, doc);
+    return true;
+  }
+
+  function thumbColumns(kind) {
+    if (!SIDEBAR_KINDS[kind]) return 0;
+    var value = Number(uiLayoutDoc().thumbColumns[kind]);
+    return isFinite(value) && value >= 1 && value <= 24 ? Math.round(value) : 0;
+  }
+
+  function setThumbColumns(kind, columns) {
+    if (!SIDEBAR_KINDS[kind]) return false;
+    var value = Number(columns);
+    if (!isFinite(value) || value < 1 || value > 24) return false;
+    var doc = uiLayoutDoc();
+    doc.thumbColumns[kind] = Math.round(value);
     writeJson(UI_LAYOUT_KEY, doc);
     return true;
   }
@@ -280,6 +299,8 @@ var AEV_Prefs = (function () {
     setSidebarWidth: setSidebarWidth,
     thumbSize: thumbSize,
     setThumbSize: setThumbSize,
+    thumbColumns: thumbColumns,
+    setThumbColumns: setThumbColumns,
     effectBackground: effectBackground,
     setEffectBackground: setEffectBackground,
     isFavorite: isFavorite,

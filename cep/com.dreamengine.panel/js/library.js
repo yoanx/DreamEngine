@@ -50,8 +50,9 @@ var AEV_Library = (function () {
     presetRecentOnly: false,
     // AE 菜单里的分类顺序（从 catalog 首次出现顺序推导）
     categoryOrder: [],
-    // 效果 / 预设 / 素材各自保存方块尺寸（px）
+    // 效果 / 预设 / 素材各自记录实际卡片宽度与每行列数
     thumbSizes: { effects: 132, presets: 180, materials: 132 },
+    thumbColumns: { effects: 0, presets: 0, materials: 0 },
     // 当前主视图：effects = 效果预览，presets = 预设预览，curve = 曲线编辑
     view: "effects",
     // 已知「帧内容完全相同」的预览：这些是静态效果，不该轮播（会闪）
@@ -753,6 +754,8 @@ var AEV_Library = (function () {
     button.appendChild(textSpan("category-count", String(count)));
     button.addEventListener("click", function () {
       state.recentEffectsOnly = !state.recentEffectsOnly;
+      // 最近使用是跨分类筛选：打开时回到「全部分类」，避免被当前分类吃掉。
+      if (state.recentEffectsOnly) state.category = "";
       render();
     });
     li.appendChild(button);
@@ -814,28 +817,22 @@ var AEV_Library = (function () {
   }
 
   /**
-   * 预览格尺寸。
+   * 卡片大小：底栏 +/- 按钮控制「每行卡片数」。
    *
-   * 为什么需要手动调：格子里的画面是按「整网等分」切出来的，
-   * 一格永远精确等于一个预览框（不会串格）。但面板比例变化时，
-   * 1fr 会把卡片拉宽到不同的实际像素宽度——同一张预览在宽面板上
-   * 显得比窄面板上小，细节看不清。滑块让用户自己定一个合适的尺寸。
+   * 网格用 repeat(N, minmax(0, 1fr)) 等分可用宽度，卡片始终铺满面板；
+   * --view-size 写成由 N 反推出的实际卡片宽度，原有字号自适应、
+   * compact 逻辑与素材预览高度继续沿用它。
    *
-   * 效果/预设滑块范围固定 48–360px，素材页固定 48–180px。
-   *
-   * 关键约束：**滑块标的值必须等于实际格子宽度**。
-   * 设一个放不下的值（比如面板可用 150px 却要 180px 的格子），
-   * grid 会把格子压到 150px，于是滑块标 180 而实际是 150 —— 对不上。
-   * 所以按可用宽度收敛实际尺寸，并把收敛后的值写回滑块：
-   *   · 面板变窄时自动把尺寸收敛到能放下的最大值，滑块同步回弹
-   *   · 面板变宽时恢复用户原本选的尺寸
+   * 列数范围由面板宽度限制：下限保证单卡不宽于旧滑块上限（避免被拉得过大），
+   * 上限保证卡片不窄于 56px（避免挤成一团）。
    */
-  var THUMB_MIN = 48;
+  var THUMB_MIN_CARD = 56;
   var THUMB_MAX = 360;
   var MATERIAL_THUMB_MAX = 180;
-  var THUMB_STEP = 2;
   var THUMB_COMPACT = 80;
-  var thumbPreferred = { effects: 132, presets: 180, materials: 132 };
+  var THUMB_GRID_GAP = 8;
+  var thumbPreferredColumns = { effects: 0, presets: 0, materials: 0 };
+  var thumbLegacySizes = { effects: 132, presets: 180, materials: 132 };
 
   function thumbMaxFor(view) {
     return view === "materials" ? MATERIAL_THUMB_MAX : THUMB_MAX;
@@ -843,10 +840,13 @@ var AEV_Library = (function () {
 
   function loadThumbPreferences() {
     if (!window.AEV_Prefs) return;
-    for (var view in thumbPreferred) {
-      if (!thumbPreferred.hasOwnProperty(view)) continue;
-      var saved = AEV_Prefs.thumbSize(view);
-      if (saved) thumbPreferred[view] = saved;
+    for (var view in thumbPreferredColumns) {
+      if (!thumbPreferredColumns.hasOwnProperty(view)) continue;
+      var columns = AEV_Prefs.thumbColumns(view);
+      if (columns) thumbPreferredColumns[view] = columns;
+      // 旧数据只存像素尺寸；首次使用前按当前面板宽度换算成列数，不删除旧键。
+      var legacy = AEV_Prefs.thumbSize(view);
+      if (legacy) thumbLegacySizes[view] = legacy;
     }
   }
 
@@ -857,70 +857,101 @@ var AEV_Library = (function () {
     return "";
   }
 
-  /** 当前视图的方块网格实际可用宽度 */
+  /** 当前视图的卡片网格实际可用宽度；隐藏视图返回 0。 */
   function availableThumbWidth(view) {
     var grid = byId(thumbGridId(view));
     var width = grid ? grid.clientWidth : 0;
-    if (!width || width <= 0) return THUMB_MAX;
-    return Math.floor(width);
+    return width > 0 ? Math.floor(width) : 0;
   }
 
-  function setThumbSize(size, persist) {
-    var view = state.view;
-    if (!state.thumbSizes.hasOwnProperty(view)) return;
-    var maxThumb = thumbMaxFor(view);
-    var requested = Number(size);
-    if (!isNaN(requested) && requested > 0) {
-      thumbPreferred[view] = Math.max(THUMB_MIN, Math.min(maxThumb, requested));
-      if (persist && window.AEV_Prefs) {
-        AEV_Prefs.setThumbSize(view, thumbPreferred[view]);
-      }
+  function thumbColumnBounds(view) {
+    var width = availableThumbWidth(view);
+    if (width <= 0) {
+      var legacyWidth = thumbLegacySizes[view] || thumbLegacySizes.effects;
+      width = Math.max(THUMB_MIN_CARD, legacyWidth * 3);
     }
-    var limit = Math.min(maxThumb, availableThumbWidth(view));
-    if (limit < THUMB_MIN) limit = THUMB_MIN;
+    var maxColumns = Math.max(
+      1,
+      Math.floor((width + THUMB_GRID_GAP) / (THUMB_MIN_CARD + THUMB_GRID_GAP))
+    );
+    var maxCard = thumbMaxFor(view);
+    var minColumns = Math.max(
+      1,
+      Math.ceil((width + THUMB_GRID_GAP) / (maxCard + THUMB_GRID_GAP))
+    );
+    if (minColumns > maxColumns) minColumns = maxColumns;
+    return { width: width, min: minColumns, max: maxColumns };
+  }
 
-    var value = Math.min(thumbPreferred[view], limit);
-    value = Math.max(THUMB_MIN, value);
-    // 对齐到滑块的 step 刻度（向下取整，保证不超过可用宽度），
-    // 否则 range 会自动吸附 slider.value，标称与实际又会差 1px。
-    value = THUMB_MIN + Math.floor((value - THUMB_MIN) / THUMB_STEP) * THUMB_STEP;
+  /** 旧像素尺寸换算成列数：按旧卡片宽度 + 网格间距估算当时能放几列。 */
+  function legacyColumnCount(view, bounds) {
+    var legacy = thumbLegacySizes[view] || thumbLegacySizes.effects;
+    var columns = Math.floor(
+      (bounds.width + THUMB_GRID_GAP) / (legacy + THUMB_GRID_GAP)
+    );
+    return Math.max(bounds.min, Math.min(bounds.max, columns));
+  }
 
-    state.thumbSizes[view] = value;
-    document.documentElement.style.setProperty("--view-size", value + "px");
-    var fontMain = Math.max(10, Math.min(18, value * 0.075));
-    var fontMeta = Math.max(9, Math.min(13, value * 0.055));
-    var textPad = Math.max(3, Math.min(10, value * 0.035));
-    var textGap = Math.max(2, Math.min(6, value * 0.015));
+  function syncThumbLayout() {
+    var view = state.view;
+    if (!state.thumbColumns.hasOwnProperty(view)) return;
+    var bounds = thumbColumnBounds(view);
+    var preferred = thumbPreferredColumns[view];
+    if (!preferred) preferred = legacyColumnCount(view, bounds);
+    var columns = Math.max(bounds.min, Math.min(bounds.max, preferred));
+    var grid = byId(thumbGridId(view));
+    var size = (bounds.width - (columns - 1) * THUMB_GRID_GAP) / columns;
+    // .grid 在 compact 下把间距收到 6px；按实际间距反推卡片宽度，
+    // 让 --view-size 仍然等于真实列宽（预设网格没有 compact 间距规则）。
+    if (grid && grid.classList.contains("grid") && size < THUMB_COMPACT) {
+      size = (bounds.width - (columns - 1) * 6) / columns;
+    }
+    size = Math.round(size * 100) / 100;
+
+    state.thumbColumns[view] = columns;
+    state.thumbSizes[view] = size;
+    document.documentElement.style.setProperty("--view-size", size + "px");
+    var fontMain = Math.max(10, Math.min(18, size * 0.075));
+    var fontMeta = Math.max(9, Math.min(13, size * 0.055));
+    var textPad = Math.max(3, Math.min(10, size * 0.035));
+    var textGap = Math.max(2, Math.min(6, size * 0.015));
     document.documentElement.style.setProperty("--card-font-main", fontMain.toFixed(1) + "px");
     document.documentElement.style.setProperty("--card-font-meta", fontMeta.toFixed(1) + "px");
     document.documentElement.style.setProperty("--card-text-pad", textPad.toFixed(1) + "px");
     document.documentElement.style.setProperty("--card-text-gap", textGap.toFixed(1) + "px");
 
-    var grid = byId(thumbGridId(view));
     if (grid) {
-      grid.classList.toggle("compact", value < THUMB_COMPACT);
-      grid.style.gridTemplateColumns = "repeat(auto-fill, " + value + "px)";
-    }
-
-    var slider = byId("thumbSize");
-    if (slider) {
-      // 范围按视图固定；面板比例只影响「能否放到该尺寸」，不改变滑块刻度
-      slider.min = String(THUMB_MIN);
-      slider.max = String(maxThumb);
-      slider.step = String(THUMB_STEP);
-      // 收敛后把实际生效值写回，避免「标 180、实际 150」的错位
-      slider.value = String(value);
+      grid.classList.toggle("compact", size < THUMB_COMPACT);
+      grid.style.gridTemplateColumns = "repeat(" + columns + ", minmax(0, 1fr))";
     }
     var output = byId("thumbSizeValue");
-    if (output) output.textContent = String(value);
+    if (output) output.textContent = String(columns);
+    var down = byId("thumbSizeDown");
+    var up = byId("thumbSizeUp");
+    if (down) down.disabled = columns <= bounds.min;
+    if (up) up.disabled = columns >= bounds.max;
+  }
+
+  function changeThumbColumns(delta) {
+    var view = state.view;
+    if (!state.thumbColumns.hasOwnProperty(view)) return;
+    var bounds = thumbColumnBounds(view);
+    var current = state.thumbColumns[view] ||
+      thumbPreferredColumns[view] ||
+      legacyColumnCount(view, bounds);
+    var next = current + delta;
+    if (next < bounds.min || next > bounds.max) return;
+    thumbPreferredColumns[view] = next;
+    if (window.AEV_Prefs) AEV_Prefs.setThumbColumns(view, next);
+    syncThumbLayout();
   }
 
   function syncThumbControl(view) {
     var wrap = byId("sizeSliderWrap");
     var visible = view !== "curve";
     if (wrap) wrap.hidden = !visible;
-    if (!visible || !state.thumbSizes.hasOwnProperty(view)) return;
-    setThumbSize(thumbPreferred[view]);
+    if (!visible || !state.thumbColumns.hasOwnProperty(view)) return;
+    syncThumbLayout();
   }
 
   function setStatus(text, isError) {
@@ -1997,6 +2028,8 @@ var AEV_Library = (function () {
         state.presetCategory = "all";
       } else if (recentRow) {
         state.presetRecentOnly = !state.presetRecentOnly;
+        // 同效果视图：打开最近筛选时把分类重置为全部。
+        if (state.presetRecentOnly) state.presetCategory = "all";
       } else {
         state.presetCategory = id;
       }
@@ -2300,6 +2333,11 @@ var AEV_Library = (function () {
     document.documentElement.setAttribute("data-theme", value);
   }
 
+  function applyPanelCardStyle(cardStyle) {
+    var value = cardStyle === "overlay" ? "overlay" : "below";
+    document.documentElement.setAttribute("data-card-style", value);
+  }
+
   function loadPanelPreferences() {
     if (!window.Bridge || typeof Bridge.readTextFile !== "function") return;
     Bridge.getDocsPath(function (docs) {
@@ -2315,6 +2353,7 @@ var AEV_Library = (function () {
           return;
         }
         applyPanelTheme(doc && doc.theme);
+        applyPanelCardStyle(doc && doc.cardStyle);
         var lang = doc && String(doc.panelLang || "");
         if (lang !== "zh" && lang !== "en") return;
         if (lang === state.lang) return;
@@ -2455,8 +2494,11 @@ var AEV_Library = (function () {
       if (menu.contains && menu.contains(event.target)) return;
       hidePresetCategoryMenu();
     });
-    byId("thumbSize").addEventListener("input", function () {
-      setThumbSize(this.value, true);
+    byId("thumbSizeUp").addEventListener("click", function () {
+      changeThumbColumns(1);
+    });
+    byId("thumbSizeDown").addEventListener("click", function () {
+      changeThumbColumns(-1);
     });
     syncThumbControl(state.view);
 
@@ -2471,8 +2513,8 @@ var AEV_Library = (function () {
       });
     }
 
-    /* 面板被拖宽或拖窄时重新收敛实际尺寸（各视图的滑块范围固定）。
-       否则会出现「滑块标 180、实际只有 150」的错位。 */
+    /* 面板被拖宽或拖窄时重算列数上下限与实际卡片宽度。
+       列数保持用户偏好，但会被当前宽度强制收敛到可用范围。 */
     var resizeTimer = null;
     window.addEventListener("resize", function () {
       if (resizeTimer) clearTimeout(resizeTimer);

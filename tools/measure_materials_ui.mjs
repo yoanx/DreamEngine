@@ -122,9 +122,11 @@ async function done() {
   try {
     document.getElementById("tabMaterials").click();
     await wait(500);
-    var materialInitialSlider = document.getElementById("thumbSize").value;
+    var materialGrid = document.getElementById("materialGrid");
+    var materialInitialColumns = Number(document.getElementById("thumbSizeValue").textContent);
     var materialInitialSize = String(document.documentElement.style.getPropertyValue("--view-size"));
-    var initialCards = document.querySelectorAll("#materialGrid .material-card").length;
+    var materialInitialTemplate = materialGrid.style.gridTemplateColumns;
+    var initialCards = materialGrid.querySelectorAll(".material-card").length;
     var videoCard = document.querySelector(".material-card.video");
     var missingCards = document.querySelectorAll(".material-card.missing").length;
     var missingText = document.getElementById("materialGrid").textContent.indexOf("文件缺失") >= 0;
@@ -233,21 +235,30 @@ async function done() {
     await wait(100);
     var favoriteVideoCount = document.querySelectorAll("#materialGrid .material-card").length;
 
-    var sizeSlider = document.getElementById("thumbSize");
-    sizeSlider.value = "96";
-    var sizeEvent = document.createEvent("HTMLEvents");
-    sizeEvent.initEvent("input", true, false);
-    sizeSlider.dispatchEvent(sizeEvent);
+    var sizeUp = document.getElementById("thumbSizeUp");
+    var sizeDown = document.getElementById("thumbSizeDown");
+    var sizeOutput = document.getElementById("thumbSizeValue");
+    var upEnabledBefore = !sizeUp.disabled;
+    sizeUp.click();
+    await wait(50);
+    var materialAfterPlus = Number(sizeOutput.textContent);
+    var materialPlusTemplate = materialGrid.style.gridTemplateColumns;
+    var downEnabledAfterPlus = !sizeDown.disabled;
+    sizeDown.click();
+    await wait(50);
+    var materialAfterMinus = Number(sizeOutput.textContent);
+    sizeUp.click();
+    await wait(50);
+    var materialColumns = Number(sizeOutput.textContent);
     var materialSize = String(document.documentElement.style.getPropertyValue("--view-size"));
-    var materialSliderValue = sizeSlider.value;
     document.getElementById("tabEffects").click();
     document.getElementById("tabMaterials").click();
     await wait(100);
-    var materialSliderRestored = sizeSlider.value;
+    var materialColumnsRestored = Number(sizeOutput.textContent);
     var materialSizeRestored = String(document.documentElement.style.getPropertyValue("--view-size"));
-    var savedThumbSizes = null;
+    var savedThumbColumns = null;
     try {
-      savedThumbSizes = JSON.parse(localStorage.getItem("dreamengine.uiLayout.v1")).thumbSizes;
+      savedThumbColumns = JSON.parse(localStorage.getItem("dreamengine.uiLayout.v1")).thumbColumns;
     } catch (eSaved) {}
 
     var result = {
@@ -292,13 +303,19 @@ async function done() {
       favoriteImageCount: favoriteImageCount,
       favoriteVideoCount: favoriteVideoCount,
       combinedActive: combinedActive,
-      materialInitialSlider: materialInitialSlider,
+      materialInitialColumns: materialInitialColumns,
       materialInitialSize: materialInitialSize,
+      materialInitialTemplate: materialInitialTemplate,
+      upEnabledBefore: upEnabledBefore,
+      materialAfterPlus: materialAfterPlus,
+      materialPlusTemplate: materialPlusTemplate,
+      downEnabledAfterPlus: downEnabledAfterPlus,
+      materialAfterMinus: materialAfterMinus,
+      materialColumns: materialColumns,
       materialSize: materialSize,
-      materialSliderValue: materialSliderValue,
-      materialSliderRestored: materialSliderRestored,
+      materialColumnsRestored: materialColumnsRestored,
       materialSizeRestored: materialSizeRestored,
-      savedThumbSizes: savedThumbSizes
+      savedThumbColumns: savedThumbColumns
     };
     document.getElementById("out").textContent = JSON.stringify(result);
   } catch (error) {
@@ -369,11 +386,15 @@ assert.equal(result.favoriteCards, 1, "收藏筛选应只显示已收藏素材")
 assert.equal(result.favoriteImageCount, 1, "收藏与图片分类应能组合筛选");
 assert.equal(result.favoriteVideoCount, 0, "收藏与视频分类组合后不应显示未收藏视频");
 assert.equal(result.combinedActive, true, "收藏与分类筛选应能同时处于激活状态");
-assert.equal(result.materialInitialSlider, "88", "重开面板后没有恢复素材卡片尺寸");
-assert.equal(result.materialInitialSize, "88px");
-assert.equal(result.materialSize, "96px");
-assert.equal(result.materialSliderValue, "96");
-assert.equal(result.materialSliderRestored, "96");
-assert.equal(result.materialSizeRestored, "96px");
-assert.equal(result.savedThumbSizes.materials, 96, "素材卡片尺寸没有持久化");
+assert.ok(result.materialInitialColumns > 0, "初始列数应由旧 thumbSizes 迁移得出");
+assert.match(result.materialInitialTemplate, new RegExp("repeat\\(" + result.materialInitialColumns + ","));
+assert.equal(result.upEnabledBefore, true, "默认无头窗口中加号按钮应可点击");
+assert.equal(result.materialAfterPlus, result.materialInitialColumns + 1, "点击 + 应让每行卡片数加 1");
+assert.match(result.materialPlusTemplate, new RegExp("repeat\\(" + result.materialAfterPlus + ","));
+assert.equal(result.downEnabledAfterPlus, true, "增加列数后减号按钮应可点击");
+assert.equal(result.materialAfterMinus, result.materialInitialColumns, "点击 − 应让每行卡片数回到原值");
+assert.equal(result.materialColumns, result.materialInitialColumns + 1, "再次点击 + 应让每行卡片数加 1");
+assert.ok(parseFloat(result.materialSize) > 0, "--view-size 应是按列数反推的实际卡片宽度");
+assert.equal(result.materialColumnsRestored, result.materialColumns, "切换视图后应恢复每行卡片数");
+assert.equal(result.savedThumbColumns.materials, result.materialColumns, "每行卡片数应持久化到 thumbColumns");
 console.log("[PASS] materials view shell and category cards");
