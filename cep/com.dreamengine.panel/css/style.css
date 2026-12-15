@@ -2286,6 +2286,15 @@ main {
  * 名称/分类压到缩略图底部，用黑色渐变保证深色、浅色主题下都可读。
  * 只保留名称与分类/类型，插件点、未生成角标、素材计数等次要信息隐藏。
  * ============================================================ */
+/* overlay 模式下卡片高度 = 缩略图正方形：名称/分类已叠在卡片内部，
+ * 不再像 below 模式那样给槽位预留文字高度，否则每行下方多出一截空白。
+ * 置 0 后槽位收缩到卡片实际高度；未挂载占位仍由 ::before 的 padding-top:100%
+ * 撑成正方形，与挂载后的卡片等高，挂载瞬间网格不跳动。 */
+:root[data-card-style="overlay"] .effect-slot,
+:root[data-card-style="overlay"] .preset-slot {
+  min-height: 0;
+}
+
 :root[data-card-style="overlay"] .effect-card,
 :root[data-card-style="overlay"] .preset-card {
   position: relative;
