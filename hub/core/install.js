@@ -67,14 +67,26 @@ function status(paths) {
     "preset_plugin_manifest.json",
   ].filter((name) => fs.existsSync(path.join(paths.dataDir, name)));
 
-  let presetsCount = 0;
-  try {
-    presetsCount = fs
-      .readdirSync(paths.presets)
-      .filter((name) => /\.ffx$/i.test(name)).length;
-  } catch {
-    /* 库还没建 */
-  }
+  /* 预设库支持多级文件夹：设置页的数量必须递归统计，不能只数根目录 */
+  const countPresetFiles = (dir, depth) => {
+    if ((depth || 0) > 6) return 0;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return 0;
+    }
+    let total = 0;
+    for (const entry of entries) {
+      if (entry.isDirectory()) {
+        total += countPresetFiles(path.join(dir, entry.name), (depth || 0) + 1);
+      } else if (entry.isFile() && /\.ffx$/i.test(entry.name)) {
+        total++;
+      }
+    }
+    return total;
+  };
+  const presetsCount = countPresetFiles(paths.presets, 0);
 
   return {
     installed,

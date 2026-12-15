@@ -23,10 +23,6 @@ const state = {
   view: "presets",
   renderMode: "preset",
   logKind: "preset",
-  rendering: false,
-  stopRequested: false,
-  pluginEffectRendering: false,
-  pluginEffectStopRequested: false,
   pluginCatalog: null,
   pluginCatalogScanning: false,
   pluginEffectSelection: new Map(),
@@ -41,9 +37,6 @@ const state = {
   effectGroupCollapsed: {},
   effectHoverStop: null,
   presetSelection: new Map(),
-  pollTimer: null,
-  pluginEffectPollTimer: null,
-  logTimer: null,
   presetHoldTimer: null,
   presetHoverStop: null,
   presetDeletePath: "",
@@ -228,9 +221,14 @@ const effectSidebar = createSidebarController({
   collapsedKey: EFFECT_SIDEBAR_COLLAPSED_KEY,
 });
 
-/* 预设渲染、插件效果渲染、插件目录扫描共用同一套 AE 独占资源 */
+/* 预设渲染、插件效果渲染、插件目录扫描共用同一套 AE 独占资源。
+   渲染进程已不再接收 render:state 推送，真正的运行状态在流程内部轮询，
+   所以忙碌判断以 PreviewFlow.isBusy() 为准（含渲染与属性获取）。 */
 function anyJobBusy() {
-  return state.rendering || state.pluginEffectRendering || state.pluginCatalogScanning;
+  if (window.PreviewFlow && typeof window.PreviewFlow.isBusy === "function") {
+    return !!window.PreviewFlow.isBusy() || state.pluginCatalogScanning;
+  }
+  return state.pluginCatalogScanning;
 }
 
 function hubHas(name) {
@@ -623,13 +621,24 @@ function categoryRow(id, label, count, depth, folder) {
       const arrow = document.createElement("span");
       arrow.className = "category-toggle";
       arrow.setAttribute("role", "button");
+      arrow.setAttribute("tabindex", "0");
       arrow.setAttribute("aria-label", folder.collapsed ? "展开" : "收起");
+      arrow.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
       arrow.textContent = folder.collapsed ? "▸" : "▾";
+      const toggleFolder = () => {
+        state.presetFolderCollapsed[folder.path] = !folder.collapsed;
+        renderCategories();
+      };
       arrow.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        state.presetFolderCollapsed[folder.path] = !folder.collapsed;
-        renderCategories();
+        toggleFolder();
+      });
+      arrow.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " " && event.keyCode !== 13 && event.keyCode !== 32) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggleFolder();
       });
       main.appendChild(arrow);
     } else {
@@ -767,6 +776,9 @@ function bindCategoryButton(thumb, item) {
     openCategoryMenu(item, rect.left, rect.bottom + 4);
   });
   button.addEventListener("dblclick", (event) => event.stopPropagation());
+  /* 长按删除的计时器挂在卡片上：分类按钮必须拦住 pointerdown，
+     否则按住稍久（触控板很容易超过 650ms）会弹出删除确认框。 */
+  button.addEventListener("pointerdown", (event) => event.stopPropagation());
   thumb.appendChild(button);
 }
 
@@ -984,6 +996,24 @@ function closePresetPreviewDialog() {
   $("presetPreviewConfirm").disabled = false;
   $("presetPreviewProgress").hidden = true;
 }
+
+/* 弹窗焦点陷阱：Tab / Shift+Tab 在弹窗内循环（与 about.js 的实现保持一致） */
+function trapModalFocus(event, dialog) {
+  if (!dialog || dialog.hidden || event.key !== "Tab") return;
+  const items = dialog.querySelectorAll(
+    "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]",
+  );
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
 function openCategoryAdminMenu(category, x, y) {
   const menu = $("categoryMenu");
   menu.textContent = "";
@@ -1052,7 +1082,7 @@ async function togglePresetFavorite(item) {
 }
 
 async function clearPresetRender(item) {
-  if (state.rendering) {
+  if (anyJobBusy()) {
     setStatus("请先停止当前渲染任务，再清空预设预览", true);
     return;
   }
@@ -1369,6 +1399,7 @@ function openPresetBulkDelete(items) {
   const confirm = $("presetDeleteConfirm");
   confirm.disabled = false;
   $("presetDeleteDialog").hidden = false;
+  $("presetDeleteCancel").focus();
 }
 
 function openPresetBulkMenu(items, x, y) {
@@ -1552,7 +1583,15 @@ async function loadPresets(options = {}) {
       /* 同步失败不阻塞预设库读取 */
     }
   }
-  const data = await window.hub.listPresets();
+  let data;
+  try {
+    data = await window.hub.listPresets();
+  } catch (error) {
+    /* 读接口失败（Documents 只读、文件被占用等）不能变成未处理拒绝，也不能让库空白无提示 */
+    setStatus("读取预设库失败：" + String((error && error.message) || error), true);
+    renderPresets();
+    return;
+  }
   state.presets = data.items || [];
   state.presetFolders = Array.isArray(data.folders) ? data.folders : [];
   if (state.presetCategory.startsWith("folder:")) {
@@ -1636,6 +1675,7 @@ function openPresetDelete(item) {
   const confirm = $("presetDeleteConfirm");
   confirm.disabled = false;
   $("presetDeleteDialog").hidden = false;
+  $("presetDeleteCancel").focus();
 }
 
 function closePresetDelete() {
@@ -1643,6 +1683,8 @@ function closePresetDelete() {
   state.presetDeletePath = "";
   state.presetDeletePaths = [];
   state.presetDeleteName = "";
+  /* 长按触发删除后取消时也要清掉标记，否则下一次点击会被当作“忽略这次点击”吞掉 */
+  state.presetHoldTriggeredPath = "";
   $("presetDeleteDialog").hidden = true;
 }
 
@@ -2313,6 +2355,8 @@ async function renderSingleEffect(item) {
   handoffToPreview("effect", {
     items: [effectPlanItem(item)],
     entry: { view: "effects" },
+    /* 单独渲染承诺强制重渲：绕过已生成预览与黑名单 */
+    force: true,
   });
 }
 
@@ -2323,6 +2367,8 @@ function openEffectTuning(item) {
     items: [effectPlanItem(item)],
     entry: { view: "effects" },
     manualTuning: true,
+    /* 调参后要按新参数重渲，已生成的条目不能跳过 */
+    force: true,
   });
 }
 
@@ -2672,15 +2718,27 @@ async function syncEffectCategories() {
       setStatus("扫描启动失败：" + ((started && started.reason) || "未知原因"), true);
       return;
     }
+    let phase = "";
+    let message = "";
     for (let i = 0; i < 300; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       const snap = await window.hub.pluginEffectsSnapshot();
       const st = (snap && snap.state) || snap || {};
-      if (st.phase === "done" || st.phase === "failed" || st.phase === "cancelled") break;
+      phase = String(st.phase || "");
+      message = String(st.message || "");
+      if (phase === "done" || phase === "failed" || phase === "cancelled") break;
     }
     await refreshPluginCatalog();
     await loadEffects();
-    setStatus("插件目录已同步");
+    if (phase === "done") {
+      setStatus("插件目录已同步");
+    } else if (phase === "failed") {
+      setStatus("同步 AE 分类失败：" + (message || "扫描进程报告失败，详见日志"), true);
+    } else if (phase === "cancelled") {
+      setStatus("同步 AE 分类已取消", true);
+    } else {
+      setStatus("同步 AE 分类超时（10 分钟），请重试或查看日志", true);
+    }
   } catch (error) {
     setStatus("同步 AE 分类失败：" + String((error && error.message) || error), true);
   } finally {
@@ -2728,6 +2786,8 @@ async function renderSinglePreset(item) {
       },
     ],
     entry: { view: "presets" },
+    /* 单独渲染承诺强制重渲：绕过已生成预览与黑名单 */
+    force: true,
   });
 }
 
@@ -3194,6 +3254,9 @@ function bind() {
     if (event.target === $("presetRenameDialog")) closePresetRename();
   });
   document.addEventListener("keydown", (event) => {
+    trapModalFocus(event, $("presetDeleteDialog"));
+    trapModalFocus(event, $("presetRenameDialog"));
+    trapModalFocus(event, $("presetPreviewDialog"));
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
@@ -3203,6 +3266,13 @@ function bind() {
   });
 
   const presetView = $("viewPresets");
+  /* 拖到预设视图以外时也要阻止 Chromium 的默认行为，否则可能把窗口导航到被拖入的文件 */
+  window.addEventListener("dragover", (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
+  });
+  window.addEventListener("drop", (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
+  });
   presetView.addEventListener("dragenter", (event) => {
     if ([...(event.dataTransfer?.types || [])].includes("Files")) {
       presetView.classList.add("drop-over");
@@ -3332,17 +3402,21 @@ function bind() {
 }
 
 async function boot() {
-  bind();
-  if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
-  await refreshUiPrefs();
-  const snap = await refreshAeState();
-  await loadPresetCategories();
-  await loadPresets();
-  await loadEffects();
-  await refreshPluginCatalog();
+  try {
+    bind();
+    if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
+    await refreshUiPrefs();
+    const snap = await refreshAeState();
+    await loadPresetCategories();
+    await loadPresets();
+    await loadEffects();
+    await refreshPluginCatalog();
 
-  if (!snap.ext.installed) {
-    setStatus("没有检测到已安装的 DreamEngine 面板，先跑安装包里的安装脚本", true);
+    if (!snap.ext.installed) {
+      setStatus("没有检测到已安装的 DreamEngine 面板，先跑安装包里的安装脚本", true);
+    }
+  } catch (error) {
+    setStatus("Hub 初始化失败：" + String((error && error.message) || error), true);
   }
 }
 

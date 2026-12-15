@@ -44,7 +44,6 @@ const update = require("./core/update");
 const packageInfo = require("./package.json");
 const {
   importImageAsPng,
-  normalizeBackgroundDirectory,
   isPngFile,
 } = require("./core/backgrounds");
 
@@ -141,13 +140,24 @@ async function fetchGithubReleases() {
   return response.json();
 }
 
-function snapshot() {
+/* snapshot 的静态部分（AE 探测、安装状态、预览体积）都要扫盘/起进程，
+   渲染页每次切换都会调用；用短 TTL 合并重复调用，渲染/插件任务的运行状态仍实时读取。 */
+let snapshotStaticCache = null;
+const SNAPSHOT_STATIC_MS = 2000;
+
+function invalidateSnapshotCache() {
+  snapshotStaticCache = null;
+}
+
+function snapshotStaticParts() {
+  const now = Date.now();
+  if (snapshotStaticCache && now - snapshotStaticCache.at < SNAPSHOT_STATIC_MS) {
+    return snapshotStaticCache;
+  }
   const manualExe = manualAeExe();
   const versions = findAfterFX({ manual: manualExe ? [manualExe] : [] });
-  const previewRoot = previewPaths.currentRoot(paths);
-  try { fs.mkdirSync(previewRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
-  const previewSize = previewPaths.storageInfo(paths);
-  return {
+  snapshotStaticCache = {
+    at: now,
     ae: {
       running: isAERunning(),
       installed: versions.map((v) => ({ name: v.name, version: v.version, exe: v.exe })),
@@ -155,8 +165,20 @@ function snapshot() {
       manualExe,
       manualValid: !!manualExe && fs.existsSync(manualExe),
     },
-    catalogMeta: readCatalogMetaSafe(),
     ext: install.status(paths),
+    previewSize: previewPaths.storageInfo(paths),
+  };
+  return snapshotStaticCache;
+}
+
+function snapshot() {
+  const previewRoot = previewPaths.currentRoot(paths);
+  try { fs.mkdirSync(previewRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
+  const cached = snapshotStaticParts();
+  return {
+    ae: cached.ae,
+    catalogMeta: readCatalogMetaSafe(),
+    ext: cached.ext,
     paths: {
       presets: paths.presets,
       backgrounds: paths.backgrounds,
@@ -165,7 +187,7 @@ function snapshot() {
       docs: paths.docsDir,
       effectParams: paths.effectParamsRoot,
       previewRoot,
-      previewSize,
+      previewSize: cached.previewSize,
     },
     render: job ? { running: job.isRunning(), state: job.snapshot() } : { running: false, state: null },
     pluginEffects: pluginJob
@@ -346,9 +368,15 @@ function registerIpc() {
     if (result.canceled || !result.filePaths[0]) {
       return { ok: false, reason: "cancelled" };
     }
-    return uiPrefs.setAeExe(paths, result.filePaths[0]);
+    const saved = uiPrefs.setAeExe(paths, result.filePaths[0]);
+    if (saved && saved.ok) invalidateSnapshotCache();
+    return saved;
   });
-  ipcMain.handle("ae:clear", () => uiPrefs.clearAeExe(paths));
+  ipcMain.handle("ae:clear", () => {
+    const result = uiPrefs.clearAeExe(paths);
+    invalidateSnapshotCache();
+    return result;
+  });
   ipcMain.handle("app:version", () => ({
     version: app.getVersion(),
     releaseVersion: packageInfo.releaseVersion || app.getVersion(),
@@ -359,17 +387,22 @@ function registerIpc() {
   }));
   ipcMain.handle("shell:openExternal", (_event, url) => {
     const target = String(url || "");
-    const allowed = new Set([
-      "https://v.douyin.com/-9l_jE72QY4/",
-      "https://github.com/yoanx/DreamEngine",
-    ]);
-    const releaseBase = "https://github.com/yoanx/DreamEngine/releases";
-    if (!allowed.has(target) && target !== releaseBase && !target.startsWith(releaseBase + "/")) return false;
+    let parsed;
+    try {
+      parsed = new URL(target);
+    } catch {
+      return false;
+    }
+    /* 只放行关于页会用到的主机，避免把任意链接交给系统浏览器；
+       不写死完整 URL，链接文案/短链更新后不会静默失效。 */
+    const allowedHosts = new Set(["github.com", "v.douyin.com"]);
+    if (parsed.protocol !== "https:" || !allowedHosts.has(parsed.hostname.toLowerCase())) return false;
     return shell.openExternal(target).then(() => true).catch(() => false);
   });
   ipcMain.handle("clipboard:writeText", (_event, text) => {
-    if (text !== "1102223256") return false;
-    clipboard.writeText(text);
+    const value = String(text === null || text === undefined ? "" : text);
+    if (!value) return false;
+    clipboard.writeText(value);
     return true;
   });
 
@@ -467,7 +500,10 @@ function registerIpc() {
 
   ipcMain.handle("presets:delete", (_event, target) => {
     const result = presets.removePreset(target, paths);
-    if (result && result.ok) customPreviews.remove(paths, target);
+    if (result && result.ok) {
+      customPreviews.remove(paths, target);
+      presetCategories.removePath(paths, target);
+    }
     return result;
   });
   ipcMain.handle("presets:rename", (_event, target, name) => {
@@ -531,7 +567,7 @@ function registerIpc() {
     ];
     const extra = [];
     try {
-      normalizeBackgroundDirectory({ dir: paths.backgrounds, nativeImage });
+      /* 只列出现有 PNG：转换/删除源图只发生在显式的 backgrounds:add */
       for (const name of fs.readdirSync(paths.backgrounds)) {
         const fullPath = path.join(paths.backgrounds, name);
         if (!/\.png$/i.test(name) || !isPngFile(fullPath)) continue;
@@ -594,6 +630,7 @@ function registerIpc() {
     if (migrated.ok) {
       previewBuildLastKey = "";
       migrated.root = previewPaths.currentRoot(paths);
+      invalidateSnapshotCache();
     }
     return migrated;
   });
@@ -604,6 +641,7 @@ function registerIpc() {
     if (result.ok) {
       previewBuildLastKey = "";
       result.root = previewPaths.currentRoot(paths);
+      invalidateSnapshotCache();
     }
     return result;
   });

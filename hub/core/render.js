@@ -132,10 +132,24 @@ class RenderJob {
     }
   }
 
-  /** 停止：/T 连带子进程（那个专用 AE 实例）一起收掉 */
+  /** 停止：先落盘 cancelled，再 /T 连带子进程（那个专用 AE 实例）一起收掉 */
   stop() {
     if (!this.proc || !this.running) return { ok: false, reason: "not_running" };
     const pid = this.proc.pid;
+    /* 与 PluginEffectJob / EffectDumpJob 保持同一契约：停止必须写终态。
+       先写再杀，避免退出回调读到脚本遗留的 rendering 状态。 */
+    try {
+      const state = {
+        ...(this.lastState || {}),
+        phase: "cancelled",
+        message: "已手动停止",
+        updatedAt: new Date().toISOString(),
+      };
+      fs.writeFileSync(this.paths.hubState, JSON.stringify(state), "utf8");
+      this.lastState = state;
+    } catch {
+      /* state write is best effort */
+    }
     try {
       execFileSync("taskkill", ["/T", "/F", "/PID", String(pid)], {
         windowsHide: true,

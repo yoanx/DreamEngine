@@ -128,6 +128,23 @@ function movePath(paths, from, to) {
   return { ok: true, doc };
 }
 
+function removePath(paths, target) {
+  const key = pathKey(target);
+  if (!key) return { ok: false, reason: "empty_path" };
+  const doc = read(paths);
+  let removed = false;
+  if (doc.assignments[key]) {
+    delete doc.assignments[key];
+    removed = true;
+  }
+  if (doc.favorites[key]) {
+    delete doc.favorites[key];
+    removed = true;
+  }
+  if (removed) write(paths, doc);
+  return { ok: true, removed };
+}
+
 function pruneFavorites(paths, validPaths) {
   const doc = read(paths);
   const valid = new Set((validPaths || []).map(pathKey));
@@ -150,6 +167,7 @@ module.exports = {
   assign,
   toggleFavorite,
   movePath,
+  removePath,
   pathKey,
   pruneFavorites,
 };

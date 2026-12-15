@@ -88,7 +88,7 @@ test("旧分类归属迁移为真实文件夹", () => {
   }
 });
 
-test("扫描时清理失效收藏，非空分类不能删除", () => {
+test("扫描是只读操作，不清理失效收藏；显式删除才清理；非空分类不能删除", () => {
   const { root, paths } = workspace();
   try {
     const file = path.join(paths.presets, "分类", "a.ffx");
@@ -99,6 +99,12 @@ test("扫描时清理失效收藏，非空分类不能删除", () => {
 
     fs.unlinkSync(file);
     presets.list(paths);
+    // 读接口不再写收藏表：只读目录、瞬时扫描失败或外部预设目录缺失时
+    // 都不能静默清掉用户的收藏。
+    assert.equal(Object.keys(presetCategories.read(paths).favorites).length, 1);
+
+    // Hub 删除预设时走显式清理（main.js 的 presets:delete）
+    assert.equal(presetCategories.removePath(paths, file).removed, true);
     assert.equal(Object.keys(presetCategories.read(paths).favorites).length, 0);
 
     fs.writeFileSync(file, "x", "utf8");

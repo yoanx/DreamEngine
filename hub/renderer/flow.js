@@ -60,6 +60,7 @@
       logTimer: null,
       summary: null,
       startedAt: 0,
+      finished: false,
     },
   };
 
@@ -575,6 +576,9 @@
         matchName: kind === "effect" ? String(item.matchName || "") : "",
         plugin: kind === "effect" ? String(item.plugin || "") : "",
         category: kind === "effect" ? String(item.category || "") : "",
+        fps: kind === "preset" ? Number(item.fps) || 0 : 0,
+        cellSize: kind === "preset" ? Number(item.cellSize) || 720 : 0,
+        format: kind === "preset" ? String(item.format || "png") : "",
       });
     }
     resetTuningDone();
@@ -794,7 +798,9 @@
       noteLines.push(
         "计划里有 " +
           blacklisted.length +
-          " 个已跳过的效果；本次会强制重渲它们（失败后会被重新记回黑名单）。",
+          " 个已跳过的条目；为绕过黑名单，本次会强制重渲计划里的全部 " +
+          items.length +
+          " 个条目（失败后会被重新记回黑名单）。",
       );
     }
     if (!tuningItems.length && !blacklisted.length) {
@@ -1016,6 +1022,7 @@
 
   async function startRun(itemsOverride) {
     readConfirmConfig();
+    flow.run.finished = false;
     flow.reached.add("run");
     go("run");
     setText("flowRunPhase", "正在启动…");
@@ -1171,8 +1178,10 @@
   }
 
   async function finishRun(phase) {
-    if (finishing) return;
+    /* 轮询和 render:exit 兜底都可能收尾，同一轮只处理一次 */
+    if (finishing || flow.run.finished) return;
     finishing = true;
+    flow.run.finished = true;
     stopRunPolling();
     try {
       await pullRunLog();
@@ -1195,6 +1204,15 @@
         String(flow.plan.config.presetFormat || "png") === "animated" &&
         window.hub && typeof window.hub.mergePresetAnimation === "function") {
       try {
+        /* 合并范围是整库（见 preset_anim_merger.js）：先告知影响范围再开始。 */
+        const library = Array.isArray(state.presets) ? state.presets : [];
+        const scope = library.filter((item) => Number(item.frames) > 1).length;
+        if (scope > 0) {
+          setText(
+            "flowRunHint",
+            "正在把帧序列合并为动画文件：本次会处理库内全部 " + scope + " 个多帧预设，可能需要几分钟…",
+          );
+        }
         const merged = await window.hub.mergePresetAnimation();
         if (merged && merged.ok) {
           const extra = merged.failed && merged.failed.length
@@ -1319,11 +1337,18 @@
     return map[reason] || String(reason || "");
   }
 
+  /* 结果账本里的预设 key 是脚本归一化过的正斜杠路径（见 generate_plugin_presets.ps1），
+     而运行计划里的 key 是 Node path.join 出来的反斜杠路径。比对前统一归一化，
+     否则预设失败项永远匹配不到，按钮点了没反应。效果类的 matchName 不受影响。 */
+  function normResultKey(value) {
+    return String(value == null ? "" : value).replace(/\\/g, "/").toLowerCase();
+  }
+
   async function retryFailed() {
     const failures = renderRows().filter((row) => row.status === "fail");
     if (!failures.length) return;
-    const keys = new Set(failures.map((row) => String(row.key || "")));
-    const items = flow.plan.items.filter((item) => keys.has(item.key));
+    const keys = new Set(failures.map((row) => normResultKey(row.key)));
+    const items = flow.plan.items.filter((item) => keys.has(normResultKey(item.key)));
     if (!items.length) return;
     // 失败项通常已经进了黑名单或被标记过，重试一律按「强制重渲」处理
     flow.plan.items = items.map((item) => Object.assign({}, item, { status: "pending" }));
@@ -1606,7 +1631,6 @@
     setText("flowTuneName", item ? item.name : "选择一个效果开始调参");
     setText("flowTuneSub", item ? item.meta || "" : "");
     show("flowTuneRefetch", !!item);
-    show("flowTuneMore", !!item);
     const source = el("flowTuneSource");
     const paramsNode = clear(el("flowTuneParams"));
     if (!item) return;
@@ -1720,6 +1744,32 @@
     }
   }
 
+  function paramInputName(param) {
+    return String(param.name || param.path || param.indexPath || "参数");
+  }
+
+  /* 参数框是自由文本：数值/数组类先在前端挡住，避免一条非法输入让整张覆盖表写入失败 */
+  function validateParamInput(param, raw) {
+    if (!raw) return "";
+    const isNumeric = param.type === "OneD" || String(param.valueType || "") === "number";
+    if (isNumeric && !Number.isFinite(Number(raw))) {
+      return "「" + paramInputName(param) + "」需要数字，未保存：" + raw;
+    }
+    if (String(param.valueType || "") === "array") {
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return "「" + paramInputName(param) + "」需要数字数组（如 [1, 1, 1]），未保存：" + raw;
+      }
+      if (!Array.isArray(parsed) || !parsed.length ||
+          parsed.some((item) => typeof item !== "number" || !Number.isFinite(item))) {
+        return "「" + paramInputName(param) + "」需要数字数组（如 [1, 1, 1]），未保存：" + raw;
+      }
+    }
+    return "";
+  }
+
   function tuneRow(param, matchName, treeNode, allParams, readOnlyHint) {
     const row = make("div", "tune-row");
     const current = overrideValue(matchName, param.indexPath);
@@ -1747,7 +1797,15 @@
     input.placeholder = param.valueText != null ? String(param.valueText) : "";
     if (param.readOnly || readOnlyHint) input.disabled = true;
     input.addEventListener("change", () => {
-      setOverride(matchName, param, input.value.trim(), treeNode, allParams);
+      const raw = input.value.trim();
+      const problem = validateParamInput(param, raw);
+      if (problem) {
+        /* 非法输入不写覆盖表：否则主进程会拒绝整张表，用户以为改了其实没保存 */
+        setText("flowTuneSaved", problem);
+        input.value = current == null ? "" : String(current);
+        return;
+      }
+      setOverride(matchName, param, raw, treeNode, allParams);
     });
     row.appendChild(input);
     row.appendChild(make("div", "tune-row-range", rangeLabel(param)));
@@ -1805,20 +1863,53 @@
   }
 
   const saveTimers = new Map();
+
+  function describeOverrideError(result) {
+    const reason = result && result.reason ? String(result.reason) : "未知原因";
+    const errors = result && Array.isArray(result.errors) ? result.errors : [];
+    const detail = errors
+      .slice(0, 3)
+      .map((error) => "第 " + String(error && error.row) + " 行：" + String(error && error.message))
+      .join("；");
+    return reason + (detail ? "（" + detail + "）" : "");
+  }
+
+  async function saveOverrides(matchName) {
+    if (saveTimers.has(matchName)) {
+      clearTimeout(saveTimers.get(matchName));
+      saveTimers.delete(matchName);
+    }
+    const rows = flow.tuning.cache.get(matchName) || [];
+    let result = null;
+    try {
+      result = await window.hub.writeEffectOverrides({ matchName, entries: rows });
+    } catch (error) {
+      setText("flowTuneSaved", "保存失败：" + String((error && error.message) || error));
+      return { ok: false, reason: String((error && error.message) || error) };
+    }
+    if (!result || result.ok !== true) {
+      /* 主进程会校验全部行；失败时整张表不落盘，必须如实告诉用户 */
+      setText("flowTuneSaved", "保存失败：" + describeOverrideError(result));
+      return result || { ok: false, reason: "write_failed" };
+    }
+    setText("flowTuneSaved", "已保存 " + nowClock());
+    if (flow.step === "tuning") paintTuningSidebar();
+    return result;
+  }
+
   function flushOverrides(matchName) {
     if (saveTimers.has(matchName)) clearTimeout(saveTimers.get(matchName));
-    const timer = setTimeout(async () => {
+    const timer = setTimeout(() => {
       saveTimers.delete(matchName);
-      const rows = flow.tuning.cache.get(matchName) || [];
-      try {
-        await window.hub.writeEffectOverrides({ matchName, entries: rows });
-        setText("flowTuneSaved", "已保存 " + nowClock());
-        if (flow.step === "tuning") paintTuningSidebar();
-      } catch (error) {
-        setText("flowTuneSaved", "保存失败：" + String((error && error.message) || error));
-      }
+      saveOverrides(matchName);
     }, 350);
     saveTimers.set(matchName, timer);
+  }
+
+  /* 立即保存所有还在防抖里的效果；「完成调参」和关窗前调用 */
+  async function flushPendingOverrides() {
+    const names = Array.from(saveTimers.keys());
+    return Promise.all(names.map((matchName) => saveOverrides(matchName)));
   }
 
   async function verifyTuning() {
@@ -1850,8 +1941,12 @@
         const verified = !compare.identical;
         for (const row of rows) row.verified = verified;
         flow.tuning.cache.set(matchName, rows);
-        await window.hub.writeEffectOverrides({ matchName, entries: rows });
-        setText("flowTuneSaved", verified ? "验证通过并已保存" : "已记录为未生效");
+        const saved = await window.hub.writeEffectOverrides({ matchName, entries: rows });
+        if (!saved || saved.ok !== true) {
+          setText("flowTuneSaved", "验证完成，但保存失败：" + describeOverrideError(saved));
+        } else {
+          setText("flowTuneSaved", verified ? "验证通过并已保存" : "已记录为未生效");
+        }
       } else {
         setText("flowTuneDiffText", (result && (result.message || result.reason)) || "验证失败");
         if (diff) diff.hidden = false;
@@ -1866,10 +1961,16 @@
     if (!matchName) return;
     if (!window.confirm("清空这个效果的全部覆盖值？")) return;
     flow.tuning.cache.set(matchName, []);
+    let saved = null;
     try {
-      await window.hub.writeEffectOverrides({ matchName, entries: [] });
-    } catch (_error) {
-      /* 忽略 */
+      saved = await window.hub.writeEffectOverrides({ matchName, entries: [] });
+    } catch (error) {
+      setText("flowTuneSaved", "清空失败：" + String((error && error.message) || error));
+      return;
+    }
+    if (!saved || saved.ok !== true) {
+      setText("flowTuneSaved", "清空失败：" + describeOverrideError(saved));
+      return;
     }
     const node = el("flowTuneParams");
     const params = flow.tuning.raw.get(matchName) || [];
@@ -1950,7 +2051,10 @@
     if (saved && saved.kind === flow.kind && saved.config) {
       flow.plan.config = Object.assign({}, flow.plan.config, saved.config);
     }
+    /* 不继承上次保存的强制重渲选项；单条入口（预览渲染此条 / 手动调参）
+       会显式带 force=true，再单独打开。 */
     flow.plan.config.force = false;
+    if (data.force === true) flow.plan.config.force = true;
     for (const item of items) {
       const key = String(item.key || item.matchName || item.path || "");
       if (!key) continue;
@@ -2019,7 +2123,8 @@
     go("run", { force: true });
     const lastState = effectRunning ? effectJob.state : host.render.state;
     applyRunState(lastState);
-    startRunPolling();
+    /* 状态文件已经是终态时 applyRunState 会直接收尾，不要再把轮询拉起来 */
+    if (!flow.run.finished) startRunPolling();
     return true;
   }
 
@@ -2151,8 +2256,13 @@
     on("flowTuneAcquireAll", "click", acquireAllFromTuning);
     on("flowTuneVerify", "click", verifyTuning);
     on("flowTuneRefetch", "click", refetchCurrent);
-    on("flowTuneMore", "click", resetEffectOverrides);
-    on("flowTuneDone", "click", () => {
+    on("flowTuneDone", "click", async () => {
+      /* 先取消防抖并立即保存，避免刚改完就离开导致最后一次编辑丢失 */
+      const results = await flushPendingOverrides();
+      const failed = results.find((result) => !result || result.ok !== true);
+      if (failed && typeof setStatus === "function") {
+        setStatus("人工调参保存失败：" + describeOverrideError(failed), true);
+      }
       flow.tuning.active = false;
       flow.tuning.done = true;
       flow.tuning.doneAt = nowClock();
@@ -2161,6 +2271,17 @@
 
     on("flowRunStop", "click", stopRun);
     on("flowRunLogOpen", "click", openRunLog);
+
+    /* 兜底：主进程确认渲染进程已退出，但轮询还没读到终态（例如停止后状态
+       文件被脚本残留的 rendering 覆盖）时，强制收尾，避免界面永远停在「渲染中」。 */
+    if (window.hub && typeof window.hub.onRenderExit === "function") {
+      window.hub.onRenderExit((info) => {
+        if (flow.kind !== "preset" || !flow.run.polling) return;
+        const stateData = info && info.state;
+        const phase = String((stateData && stateData.phase) || "");
+        finishRun(phase === "done" || phase === "failed" ? phase : "cancelled");
+      });
+    }
 
     on("flowResultExit", "click", backToLibrary);
     on("flowResultBack", "click", () => go("confirm"));
@@ -2176,6 +2297,23 @@
         const step = node.getAttribute("data-flow-step");
         if (step) requestStep(step);
       });
+    });
+
+    /* 关窗前把还在 350ms 防抖里的覆盖表写掉；IPC 消息会先于渲染进程卸载发出 */
+    window.addEventListener("beforeunload", () => {
+      for (const matchName of Array.from(saveTimers.keys())) {
+        clearTimeout(saveTimers.get(matchName));
+        saveTimers.delete(matchName);
+        try {
+          const pending = window.hub.writeEffectOverrides({
+            matchName,
+            entries: flow.tuning.cache.get(matchName) || [],
+          });
+          if (pending && typeof pending.catch === "function") pending.catch(() => {});
+        } catch (_error) {
+          /* 窗口关闭时尽力而为 */
+        }
+      }
     });
 
     /* 顶栏切到「预览渲染」时刷新计数 */
