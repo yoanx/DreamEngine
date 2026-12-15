@@ -2871,6 +2871,10 @@ function fillSettings(snap) {
   if (clearAeButton) clearAeButton.disabled = !manualAe;
 
   $("setPresets").textContent = snap.paths.presets;
+  const presetSize = (snap.paths && snap.paths.presetSize) || { bytes: 0, files: 0 };
+  $("setPresetSize").textContent =
+    (presetSize.bytes ? formatSize(presetSize.bytes) : "0 B") +
+    ` · ${presetSize.files || 0} 个文件`;
   setRevealTarget("btnOpenBg", snap.paths.backgrounds);
   setRevealTarget("btnOpenProbe", snap.paths.probe);
 
@@ -3046,6 +3050,86 @@ async function resetPreviewRoot() {
     setStatus(`已恢复默认预览目录：${$("setPreviewRoot").textContent}`);
   } catch (error) {
     setStatus("恢复默认预览目录失败：" + String((error && error.message) || error), true);
+  }
+}
+
+async function choosePresetRoot() {
+  if (!hubHas("choosePresetRoot")) {
+    setStatus("主进程尚未提供预设目录设置接口", true);
+    return;
+  }
+  if (anyJobBusy()) {
+    setStatus("请先停止当前渲染任务，再切换预设目录", true);
+    return;
+  }
+  try {
+    const result = await window.hub.choosePresetRoot();
+    if (!result || !result.ok) {
+      if (result && result.reason === "cancelled") {
+        setStatus("已取消切换预设目录");
+        return;
+      }
+      const messages = {
+        busy: "有渲染任务正在运行，请先停止",
+        empty_root: "目录路径无效",
+        nested_root: "新目录不能位于当前预设目录内部，也不能反向包含当前目录",
+        target_not_empty: "目标目录必须为空",
+        target_unavailable: "目标目录不可用",
+        source_unavailable: "当前预设目录不可用",
+        migration_failed: "迁移预设文件失败",
+        settings_write_failed: "保存预设目录设置失败",
+      };
+      const reason = String((result && result.reason) || "");
+      const detail = String((result && result.detail) || "");
+      setStatus("切换预设目录失败：" + (messages[reason] || detail || reason || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    await loadPresets({ skipSync: true });
+    setStatus(
+      result.cleanupWarning
+        ? `预设库目录已切换到 ${result.root}；旧目录未能完全清理：${result.cleanupWarning}`
+        : `预设库目录已切换到 ${result.root}`,
+      !!result.cleanupWarning,
+    );
+  } catch (error) {
+    setStatus("切换预设目录失败：" + String((error && error.message) || error), true);
+  }
+}
+
+async function resetPresetRoot() {
+  if (!hubHas("resetPresetRoot")) {
+    setStatus("主进程尚未提供恢复默认预设目录接口", true);
+    return;
+  }
+  if (anyJobBusy()) {
+    setStatus("请先停止当前渲染任务，再恢复默认预设目录", true);
+    return;
+  }
+  try {
+    const result = await window.hub.resetPresetRoot();
+    if (!result || !result.ok) {
+      const messages = {
+        busy: "有渲染任务正在运行，请先停止",
+        target_not_empty: "默认预设目录不是空目录，无法自动迁回",
+        migration_failed: "迁移预设文件失败",
+        settings_write_failed: "保存预设目录设置失败",
+      };
+      const reason = String((result && result.reason) || "");
+      const detail = String((result && result.detail) || "");
+      setStatus("恢复默认预设目录失败：" + (messages[reason] || detail || reason || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    await loadPresets({ skipSync: true });
+    setStatus(
+      result.cleanupWarning
+        ? `已恢复默认预设目录：${$("setPresets").textContent}；旧目录未能完全清理：${result.cleanupWarning}`
+        : `已恢复默认预设目录：${$("setPresets").textContent}`,
+      !!result.cleanupWarning,
+    );
+  } catch (error) {
+    setStatus("恢复默认预设目录失败：" + String((error && error.message) || error), true);
   }
 }
 
@@ -3290,9 +3374,11 @@ function bind() {
   $("btnOpenBg").addEventListener("click", () => revealSettingPath("btnOpenBg"));
   $("btnOpenProbe").addEventListener("click", () => revealSettingPath("btnOpenProbe"));
   $("btnChoosePreviewRoot").addEventListener("click", choosePreviewRoot);
+  $("btnChoosePresetRoot").addEventListener("click", choosePresetRoot);
   $("btnChooseAeExe").addEventListener("click", chooseAeExe);
   $("btnClearAeExe").addEventListener("click", clearAeExe);
   $("btnResetPreviewRoot").addEventListener("click", resetPreviewRoot);
+  $("btnResetPresetRoot").addEventListener("click", resetPresetRoot);
   $("btnOpenPreviewRoot").addEventListener("click", () => window.hub.reveal($("setPreviewRoot").textContent));
   $("setPanelLang").addEventListener("change", (event) => {
     setPanelLanguage(event.target.value);

@@ -9,7 +9,7 @@
 // 目录约定（设计文档 §3）：
 //   <我的文档>/DreamEngine/
 //     cache/thumbs/    L2 现场生成结果
-//     library/         用户导入的预设
+//     presets/         用户导入的预设（可由 preset_settings.json 覆盖）
 //     logs/            日志
 //
 // 语法：ES3 only，不依赖 JSON、Array.prototype 扩展。
@@ -22,6 +22,24 @@ var AEV_Store = (function () {
 
     function userRootFolder() {
         return new Folder(Folder.myDocuments.fsName + "/" + ROOT_NAME);
+    }
+
+    /** 读取 Hub 写入的预设根目录设置；缺失或损坏时回退默认目录。 */
+    function presetRootFolder() {
+        ensureUserRoot();
+        var fallback = new Folder(userRootFolder().fsName + "/presets");
+        var settings = new File(userRootFolder().fsName + "/preset_settings.json");
+        if (!settings.exists) return fallback;
+        try {
+            settings.encoding = "UTF-8";
+            if (!settings.open("r")) return fallback;
+            var text = String(settings.read() || "").replace(/^\uFEFF/, "");
+            settings.close();
+            var doc = eval("(" + text + ")");
+            var root = String((doc && doc.root) || "");
+            if (root) return new Folder(root);
+        } catch (e) {}
+        return fallback;
     }
 
     function ensureFolder(folder) {
@@ -37,9 +55,16 @@ var AEV_Store = (function () {
 
     /** 用户目录下的绝对路径；根目录创建失败时返回 null */
     function resolve(relative) {
+        var rel = String(relative === undefined || relative === null ? "" : relative);
+        if (rel === "presets" || rel.indexOf("presets/") === 0) {
+            var presetRoot = presetRootFolder();
+            if (!presetRoot) return null;
+            return rel === "presets"
+                ? presetRoot.fsName
+                : presetRoot.fsName + "/" + rel.substring("presets/".length);
+        }
         var root = ensureUserRoot();
         if (!root) return null;
-        var rel = String(relative === undefined || relative === null ? "" : relative);
         if (rel.length === 0) return root.fsName;
         return root.fsName + "/" + rel;
     }
@@ -195,6 +220,7 @@ var AEV_Store = (function () {
     return {
         ROOT_NAME: ROOT_NAME,
         userRootFolder: userRootFolder,
+        presetRootFolder: presetRootFolder,
         ensureUserRoot: ensureUserRoot,
         resolve: resolve,
         fileAt: fileAt,

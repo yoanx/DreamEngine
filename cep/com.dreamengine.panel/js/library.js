@@ -15,6 +15,7 @@ var AEV_Library = (function () {
     items: [],
     extensionPath: "",
     previewRoot: "",
+    presetRoot: "",
     previewDataCache: {},
     // 有图但配方/素材已变、需要重渲的条目（来自 AEV_PreviewGen.staleList）
     stale: {},
@@ -166,6 +167,13 @@ var AEV_Library = (function () {
   function loadPreviewRoot(callback) {
     loadOptionalJson("data/preview_settings.json", function (data) {
       state.previewRoot = String((data && data.root) || "");
+      callback();
+    });
+  }
+
+  function loadPresetRoot(callback) {
+    loadOptionalJson("data/preset_settings.json", function (data) {
+      state.presetRoot = String((data && data.root) || "");
       callback();
     });
   }
@@ -1294,10 +1302,12 @@ var AEV_Library = (function () {
     // Hub 切换预览根目录后，面板可能仍开着；刷新索引时必须同时重读根目录，
     // 否则新渲染的 previews/presets/... 会被解析到旧根目录，卡片只剩「未生成」。
     loadPreviewRoot(function () {
-      loadPresetIndex(function () {
-        state.presetIndexLoading = false;
-        frameImages = {};
-        renderPresetList();
+      loadPresetRoot(function () {
+        loadPresetIndex(function () {
+          state.presetIndexLoading = false;
+          frameImages = {};
+          renderPresetList();
+        });
       });
     });
   }
@@ -1400,30 +1410,32 @@ var AEV_Library = (function () {
     });
   }
 
-  /** 载入用户自建的预设库（我的文档/DreamEngine/presets） */
+  /** 载入用户自建的预设库（默认目录，或 Hub 设置的预设根目录） */
   function loadPresetLibrary(done, skipRender) {
     if (!state.extensionPath) {
       if (done) done();
       return;
     }
-    loadPresetOrganizer(function () {
-      engine("AEV_Presets.libraryJson()", function (result) {
-        var data = parseEngineResult(result);
-        if (!data || data.status !== "ok") {
-          setStatus(
-            state.lang === "zh" ? "读取预设库失败" : "Failed to read preset library",
-            true
-          );
-          if (done) done();
-          return;
-        }
-        state.presets = data.items || [];
-        state.presetFolders = data.folders || [];
-        state.presetFolder = data.folder || "";
-        prunePresetFavorites(function () {
-          loadPresetIndex(function () {
-            if (!skipRender || state.view === "presets") renderPresetList();
+    loadPresetRoot(function () {
+      loadPresetOrganizer(function () {
+        engine("AEV_Presets.libraryJson()", function (result) {
+          var data = parseEngineResult(result);
+          if (!data || data.status !== "ok") {
+            setStatus(
+              state.lang === "zh" ? "读取预设库失败" : "Failed to read preset library",
+              true
+            );
             if (done) done();
+            return;
+          }
+          state.presets = data.items || [];
+          state.presetFolders = data.folders || [];
+          state.presetFolder = data.folder || "";
+          prunePresetFavorites(function () {
+            loadPresetIndex(function () {
+              if (!skipRender || state.view === "presets") renderPresetList();
+              if (done) done();
+            });
           });
         });
       });

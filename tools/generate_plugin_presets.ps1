@@ -70,7 +70,19 @@ $pendingPath     = Join-Path $probe "preset_plugin_pending_count.txt"
 $sourcePathFile  = Join-Path $probe "preset_plugin_preview_script_path.txt"
 $renderTemplatePath = Join-Path $probe "preset_render_template_path.txt"
 $previewSettingsPath = Join-Path $docs "DreamEngine\preview_settings.json"
+$presetSettingsPath = Join-Path $docs "DreamEngine\preset_settings.json"
+$presetSettingsDataPath = Join-Path $data "preset_settings.json"
 $previewRootPath = Join-Path $probe "preset_preview_root.txt"
+$presetSettings = ""
+if (Test-Path $presetSettingsPath) { $presetSettings = $presetSettingsPath }
+elseif (Test-Path $presetSettingsDataPath) { $presetSettings = $presetSettingsDataPath }
+if ($presetSettings) {
+  try {
+    $savedPreset = Get-Content $presetSettings -Raw -Encoding UTF8 | ConvertFrom-Json
+    if ($savedPreset.root) { $presets = [string]$savedPreset.root }
+  } catch {}
+}
+$presets = [IO.Path]::GetFullPath($presets)
 if (-not $PreviewRoot -and (Test-Path $previewSettingsPath)) {
   try {
     $saved = Get-Content $previewSettingsPath -Raw -Encoding UTF8 | ConvertFrom-Json

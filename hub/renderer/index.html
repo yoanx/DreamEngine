@@ -501,11 +501,20 @@
     </div>
 
     <div class="panel">
+      <div class="panel-title">预设库位置</div>
+      <div class="kv"><span>根目录</span><code id="setPresets">—</code></div>
+      <div class="kv"><span>占用空间</span><code id="setPresetSize">—</code></div>
+      <div class="panel-row actions">
+        <button class="btn ghost" id="btnChoosePresetRoot">选择目录</button>
+        <button class="btn ghost" id="btnResetPresetRoot">恢复默认</button>
+        <button class="btn ghost" id="btnOpenPresets">打开目录</button>
+      </div>
+    </div>
+
+    <div class="panel">
       <div class="panel-title">目录</div>
-      <div class="kv"><span>预设库</span><code id="setPresets">—</code></div>
       <div class="kv"><span>面板扩展</span><code id="setExtVersion">—</code></div>
       <div class="panel-row actions">
-        <button class="btn ghost" id="btnOpenPresets">打开预设库</button>
         <button class="btn ghost" id="btnOpenBg">打开背景图</button>
         <button class="btn ghost" id="btnOpenProbe">打开日志目录</button>
         <button class="btn ghost" id="btnOpenExt">打开扩展目录</button>

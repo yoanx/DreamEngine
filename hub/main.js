@@ -38,6 +38,7 @@ const effectFavorites = require("./core/effect_favorites");
 const previewPackage = require("./core/preview_package");
 const presetPackage = require("./core/preset_package");
 const previewPaths = require("./core/preview_paths");
+const presetPaths = require("./core/preset_paths");
 const { buildEffectPreviews } = require("./core/effect_preview_builder");
 const { convertPresetPreviews } = require("./core/preset_preview_format");
 const update = require("./core/update");
@@ -145,8 +146,11 @@ function snapshot() {
   const manualExe = manualAeExe();
   const versions = findAfterFX({ manual: manualExe ? [manualExe] : [] });
   const previewRoot = previewPaths.currentRoot(paths);
+  const presetRoot = presetPaths.currentRoot(paths);
   try { fs.mkdirSync(previewRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
+  try { fs.mkdirSync(presetRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
   const previewSize = previewPaths.storageInfo(paths);
+  const presetSize = presetPaths.storageInfo(paths);
   return {
     ae: {
       running: isAERunning(),
@@ -158,7 +162,7 @@ function snapshot() {
     catalogMeta: readCatalogMetaSafe(),
     ext: install.status(paths),
     paths: {
-      presets: paths.presets,
+      presets: presetRoot,
       backgrounds: paths.backgrounds,
       extDir: paths.extDir,
       probe: paths.probe,
@@ -166,6 +170,7 @@ function snapshot() {
       effectParams: paths.effectParamsRoot,
       previewRoot,
       previewSize,
+      presetSize,
     },
     render: job ? { running: job.isRunning(), state: job.snapshot() } : { running: false, state: null },
     pluginEffects: pluginJob
@@ -605,6 +610,28 @@ function registerIpc() {
       previewBuildLastKey = "";
       result.root = previewPaths.currentRoot(paths);
     }
+    return result;
+  });
+
+  ipcMain.handle("preset-root:choose", async () => {
+    if (aeBusyReason()) return { ok: false, reason: "busy" };
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: "选择预设库目录",
+      buttonLabel: "使用此目录",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (result.canceled || !result.filePaths[0]) {
+      return { ok: false, reason: "cancelled" };
+    }
+    const migrated = presetPaths.migratePresetRoot(paths, result.filePaths[0]);
+    if (migrated.ok) migrated.root = presetPaths.currentRoot(paths);
+    return migrated;
+  });
+
+  ipcMain.handle("preset-root:reset", () => {
+    if (aeBusyReason()) return { ok: false, reason: "busy" };
+    const result = presetPaths.resetPresetRoot(paths);
+    if (result.ok) result.root = presetPaths.currentRoot(paths);
     return result;
   });
 

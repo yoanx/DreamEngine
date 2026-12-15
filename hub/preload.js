@@ -44,6 +44,8 @@ contextBridge.exposeInMainWorld("hub", {
   reveal: (target) => ipcRenderer.invoke("shell:reveal", target),
   choosePreviewRoot: () => ipcRenderer.invoke("preview-root:choose"),
   resetPreviewRoot: () => ipcRenderer.invoke("preview-root:reset"),
+  choosePresetRoot: () => ipcRenderer.invoke("preset-root:choose"),
+  resetPresetRoot: () => ipcRenderer.invoke("preset-root:reset"),
   openEffectParamsDir: () => ipcRenderer.invoke("settings:openEffectParams"),
   /* 面板界面偏好：面板没有设置页，语言在这里统一改 */
   readUiPrefs: () => ipcRenderer.invoke("ui-prefs:read"),
