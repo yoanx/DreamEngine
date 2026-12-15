@@ -26,6 +26,9 @@ test("Hub i18n 覆盖静态界面和常见动态状态", () => {
   i18n.setLanguage("en");
   assert.equal(i18n.t("预设库"), "Presets");
   assert.equal(i18n.t("设置"), "Settings");
+  assert.equal(i18n.t("使用文档"), "Usage Guide");
+  assert.equal(i18n.t("卡片呈现方式"), "Card layout");
+  assert.equal(i18n.t("卡片内显示"), "Overlay on thumbnail");
   assert.equal(i18n.t("已选择 3 个预设"), "Selected 3 presets");
   assert.equal(i18n.t("预览渲染 (4)"), "Preview render (4)");
   assert.equal(i18n.t("已生成 8 条动画预览"), "Generated 8 animated previews");

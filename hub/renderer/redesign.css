@@ -78,7 +78,8 @@ body {
 }
 .tabs .tab-label,
 .tabs .tab-count { display: none; }
-.tabs .rail-settings { margin-top: auto; }
+/* 文档和设置一起沉底，文档紧挨设置上方 */
+.tabs .rail-docs { margin-top: auto; }
 .tabs .tab-dot {
   position: absolute;
   top: 7px;
@@ -670,4 +671,50 @@ body, .topbar, .tabs, .statusbar { background: #000; }
   border-color: #f06f9b;
   background: #f06f9b;
   color: #111111;
+}
+
+/* 卡片呈现方式：overlay 把名称和分类叠在缩略图底部，只保留一行关键信息。
+   渐变黑底 + 白字，深浅主题下都能看清；选择框、收藏和分类按钮仍在卡片上层。 */
+:root[data-card-style="overlay"] .card-thumb { border-radius: 11px; }
+
+:root[data-card-style="overlay"] .card-body {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 26px 10px 9px;
+  border-radius: 0 0 11px 11px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, .78));
+  color: #fff;
+  pointer-events: none;
+}
+
+:root[data-card-style="overlay"] .card-body .card-title-row {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: baseline;
+}
+
+:root[data-card-style="overlay"] .card-body .card-name {
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+}
+
+:root[data-card-style="overlay"] .card-body .card-category {
+  flex: 0 0 auto;
+  max-width: 45%;
+  margin-top: 0;
+  color: rgba(255, 255, 255, .72);
+  text-align: right;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .55);
+}
+
+:root[data-card-style="overlay"] .card-body .card-size,
+:root[data-card-style="overlay"] .card-body .card-manual-badge {
+  display: none;
 }

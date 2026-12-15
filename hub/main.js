@@ -698,6 +698,9 @@ function registerIpc() {
     if (result.ok) applyTitleBarTheme(result.doc.theme);
     return result;
   });
+  ipcMain.handle("ui-prefs:setCardStyle", (_event, cardStyle) =>
+    uiPrefs.setCardStyle(paths, cardStyle),
+  );
 
   ipcMain.handle("render:start", (_event, options) => {
     if (!job) return { ok: false, reason: "no_job" };

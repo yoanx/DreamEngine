@@ -9,6 +9,12 @@
     "效果库": "Effects",
     "预览渲染": "Preview Render",
     "设置": "Settings",
+    "使用文档": "Usage Guide",
+    "卡片呈现方式": "Card layout",
+    "卡片下方显示": "Below thumbnail",
+    "卡片内显示": "Overlay on thumbnail",
+    "已切换为卡片内显示": "Card info now overlays the thumbnail",
+    "已切换为卡片下方显示": "Card info now sits below the thumbnail",
     "分类": "Categories",
     "分类 »": "Categories »",
     "添加预设": "Add preset",
@@ -713,7 +719,11 @@
       translateTextNode(root);
       return;
     }
-    if (root.nodeType === 1) translateAttrs(root);
+    if (root.nodeType === 1) {
+      /* 使用文档正文固定为中文，不参与界面语言翻译。 */
+      if (root.hasAttribute && root.hasAttribute("data-i18n-ignore")) return;
+      translateAttrs(root);
+    }
     if (!root.childNodes) return;
     for (const child of root.childNodes) walk(child);
   }

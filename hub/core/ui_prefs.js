@@ -10,9 +10,10 @@ const path = require("node:path");
 
 const LANGS = ["zh", "en"];
 const THEMES = ["dark", "light"];
+const CARD_STYLES = ["below", "overlay"];
 
 function emptyDoc() {
-  return { version: 1, panelLang: "zh", theme: "dark", aeExe: "" };
+  return { version: 1, panelLang: "zh", theme: "dark", cardStyle: "below", aeExe: "" };
 }
 
 function read(paths) {
@@ -31,10 +32,12 @@ function read(paths) {
   }
   const lang = String((doc && doc.panelLang) || "");
   const theme = String((doc && doc.theme) || "");
+  const cardStyle = String((doc && doc.cardStyle) || "");
   return {
     version: 1,
     panelLang: LANGS.includes(lang) ? lang : "zh",
     theme: THEMES.includes(theme) ? theme : "dark",
+    cardStyle: CARD_STYLES.includes(cardStyle) ? cardStyle : "below",
     aeExe: String((doc && doc.aeExe) || "").trim(),
   };
 }
@@ -59,6 +62,17 @@ function setTheme(paths, theme) {
   if (!THEMES.includes(value)) return { ok: false, reason: "invalid_theme", doc: read(paths) };
   const doc = read(paths);
   doc.theme = value;
+  write(paths, doc);
+  return { ok: true, doc };
+}
+
+function setCardStyle(paths, cardStyle) {
+  const value = String(cardStyle || "");
+  if (!CARD_STYLES.includes(value)) {
+    return { ok: false, reason: "invalid_card_style", doc: read(paths) };
+  }
+  const doc = read(paths);
+  doc.cardStyle = value;
   write(paths, doc);
   return { ok: true, doc };
 }
@@ -89,4 +103,15 @@ function clearAeExe(paths) {
   return { ok: true, doc };
 }
 
-module.exports = { LANGS, THEMES, read, write, setPanelLang, setTheme, setAeExe, clearAeExe };
+module.exports = {
+  LANGS,
+  THEMES,
+  CARD_STYLES,
+  read,
+  write,
+  setPanelLang,
+  setTheme,
+  setCardStyle,
+  setAeExe,
+  clearAeExe,
+};
