@@ -23,8 +23,8 @@ contextBridge.exposeInMainWorld("hub", {
   syncAePresets: (options) => ipcRenderer.invoke("presets:sync", options),
   /* 预设「WebP 动画文件」模式：渲染完成后把帧序列合并成单文件 */
   mergePresetAnimation: (options) => ipcRenderer.invoke("presets:mergeAnimation", options),
-  pickPresets: () => ipcRenderer.invoke("presets:pick"),
-  importPaths: (files) => ipcRenderer.invoke("presets:importPaths", files),
+  pickPresets: (options) => ipcRenderer.invoke("presets:pick", options),
+  importPaths: (files, category) => ipcRenderer.invoke("presets:importPaths", files, category),
   deletePreset: (target) => ipcRenderer.invoke("presets:delete", target),
   importPresetPackage: () => ipcRenderer.invoke("presets:packageImport"),
   exportPresetPackage: (options) => ipcRenderer.invoke("presets:packageExport", options),
