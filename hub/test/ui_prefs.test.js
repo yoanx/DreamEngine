@@ -61,6 +61,57 @@ test("ui_prefs 与面板读的是同一个文件", () => {
   assert.match(lib, /data-theme/);
 });
 
+test("ui_prefs：卡片呈现方式默认卡片下方，可切换卡片内并保留其他偏好", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "de-ui-card-style-"));
+  const paths = createPaths({
+    docsDir: path.join(root, "docs"),
+    appData: path.join(root, "appdata"),
+  });
+
+  assert.equal(uiPrefs.read(paths).cardStyle, "below");
+  uiPrefs.setPanelLang(paths, "en");
+  uiPrefs.setTheme(paths, "light");
+
+  const saved = uiPrefs.setCardStyle(paths, "overlay");
+  assert.equal(saved.ok, true);
+  assert.equal(uiPrefs.read(paths).cardStyle, "overlay");
+  assert.equal(uiPrefs.read(paths).theme, "light");
+  assert.equal(uiPrefs.read(paths).panelLang, "en");
+
+  const rejected = uiPrefs.setCardStyle(paths, "above");
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.reason, "invalid_card_style");
+  assert.equal(uiPrefs.read(paths).cardStyle, "overlay");
+});
+
+test("Hub 设置页提供卡片呈现方式并接入共享偏好", () => {
+  const root = path.join(__dirname, "..");
+  const main = fs.readFileSync(path.join(root, "main.js"), "utf8");
+  assert.match(main, /ui-prefs:setCardStyle/);
+  assert.match(main, /uiPrefs\.setCardStyle\(paths, cardStyle\)/);
+
+  const preload = fs.readFileSync(path.join(root, "preload.js"), "utf8");
+  assert.match(
+    preload,
+    /setCardStyle: \(cardStyle\) => ipcRenderer\.invoke\("ui-prefs:setCardStyle", cardStyle\)/,
+  );
+
+  const html = fs.readFileSync(path.join(root, "renderer", "index.html"), "utf8");
+  assert.match(html, /<select class="input" id="setCardStyle"/);
+  assert.match(html, /<option value="below">卡片下方显示<\/option>/);
+  assert.match(html, /<option value="overlay">卡片内显示<\/option>/);
+
+  const app = fs.readFileSync(path.join(root, "renderer", "app.js"), "utf8");
+  assert.match(app, /function applyCardStyle/);
+  assert.match(app, /document\.documentElement\.dataset\.cardStyle = value/);
+  assert.match(app, /applyCardStyle\(prefs && prefs\.cardStyle\)/);
+  assert.match(app, /\$\("setCardStyle"\)\.addEventListener\("change"/);
+
+  const css = fs.readFileSync(path.join(root, "renderer", "redesign.css"), "utf8");
+  assert.match(css, /\[data-card-style="overlay"\] \.card-body/);
+  assert.match(css, /linear-gradient\(transparent, rgba\(0, 0, 0, \.78\)\)/);
+});
+
 test("Hub 标题栏覆盖层跟随主题切换", () => {
   const main = fs.readFileSync(
     path.join(__dirname, "..", "main.js"),

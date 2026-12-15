@@ -361,6 +361,7 @@ function setView(name) {
     effects: { eyebrow: "LIBRARY", title: "资源库" },
     render: { eyebrow: "PREVIEW", title: "预览渲染" },
     settings: { eyebrow: "SETTINGS", title: "设置" },
+    docs: { eyebrow: "GUIDE", title: "使用文档" },
   }[target] || { eyebrow: "LIBRARY", title: "资源库" };
   const header = $("libraryHeader");
   if (header) header.hidden = false;
@@ -386,6 +387,7 @@ function setView(name) {
   $("viewEffects").hidden = target !== "effects";
   $("viewRender").hidden = target !== "render";
   $("viewSettings").hidden = target !== "settings";
+  $("viewDocs").hidden = target !== "docs";
   if (!libraryView || (inspectorKind && inspectorKind !== (target === "effects" ? "effect" : "preset"))) hideInspector();
 
   if (target === "effects") loadEffects();
@@ -1259,6 +1261,8 @@ function renderPresets() {
       img.src = previewUrl(item, item.thumb);
       img.alt = item.name;
       img.loading = "lazy";
+      /* 卡片图片不参与浏览器原生拖放，否则从卡片拖出会触发一次空的 drop 导入。 */
+      img.draggable = false;
       thumb.appendChild(img);
       bindPresetHoverPreview(card, img, item);
       if (!item.animated || item.frames <= 1) {
@@ -1465,7 +1469,8 @@ function updatePresetSelectionUI() {
   renderBtn.disabled = count === 0 || anyJobBusy();
   $("btnClearSelection").disabled = count === 0;
   const selectionBar = $("presetSelectionBar");
-  if (selectionBar) selectionBar.hidden = count === 0;
+  /* 框选进行中不改选择栏显隐：否则第一次框选时网格会被选择栏推下去，选框跟着跳。 */
+  if (selectionBar && !state.presetMarquee) selectionBar.hidden = count === 0;
   const selectionText = $("presetSelectionText");
   if (selectionText) selectionText.textContent = `已选 ${count} 项`;
   const exportBtn = $("btnPresetPackageExport");
@@ -1525,7 +1530,8 @@ function updatePresetMarqueeSelection(grid, marqueeRect) {
   const marquee = state.presetMarquee;
   if (!marquee) return;
 
-  state.presetSelection = new Map(marquee.baseSelection);
+  /* 普通拖动只保留命中卡片；按住 Ctrl/Shift 时在原选择上追加。 */
+  state.presetSelection = marquee.append ? new Map(marquee.baseSelection) : new Map();
   for (const card of grid.querySelectorAll(".card")) {
     if (!rectsIntersect(card.getBoundingClientRect(), marqueeRect)) continue;
     const path = card.dataset.path || "";
@@ -1545,6 +1551,11 @@ function cancelPresetMarquee() {
   }
   state.presetMarquee = null;
   updatePresetSelectionUI();
+  setStatus(
+    state.presetSelection.size
+      ? `已选择 ${state.presetSelection.size} 个预设`
+      : "已清空预设选择",
+  );
 }
 
 function finishPresetMarquee(pointerId) {
@@ -1556,6 +1567,7 @@ function finishPresetMarquee(pointerId) {
     marquee.grid.releasePointerCapture(pointerId);
   }
   state.presetMarquee = null;
+  updatePresetSelectionUI();
   setStatus(
     state.presetSelection.size
       ? `已选择 ${state.presetSelection.size} 个预设`
@@ -1575,10 +1587,14 @@ function bindPresetMarquee(grid) {
     event.preventDefault();
     cancelPresetHold();
     const gridRect = grid.getBoundingClientRect();
-    const startX = event.clientX - gridRect.left + grid.scrollLeft;
-    const startY = event.clientY - gridRect.top + grid.scrollTop;
+    /* 起点记 client 坐标：pointermove 时网格即使轻微位移，选框也不会和按下点脱节。 */
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const startX = startClientX - gridRect.left + grid.scrollLeft;
+    const startY = startClientY - gridRect.top + grid.scrollTop;
     const append = event.ctrlKey || event.shiftKey;
-    const baseSelection = append ? new Map(state.presetSelection) : new Map();
+    /* 无论是否追加，都保存拖动前的选择；Esc 取消时据此恢复。 */
+    const baseSelection = new Map(state.presetSelection);
 
     const element = document.createElement("div");
     element.className = "preset-marquee";
@@ -1595,6 +1611,9 @@ function bindPresetMarquee(grid) {
       element,
       startX,
       startY,
+      startClientX,
+      startClientY,
+      append,
       baseSelection,
     };
 
@@ -1607,35 +1626,35 @@ function bindPresetMarquee(grid) {
     event.preventDefault();
 
     const gridRect = grid.getBoundingClientRect();
-    const endX = event.clientX - gridRect.left + grid.scrollLeft;
-    const endY = event.clientY - gridRect.top + grid.scrollTop;
-    const rect = normalizedMarqueeRect(marquee.startX, marquee.startY, endX, endY);
-
-    marquee.element.style.left = `${rect.left}px`;
-    marquee.element.style.top = `${rect.top}px`;
-    marquee.element.style.width = `${rect.right - rect.left}px`;
-    marquee.element.style.height = `${rect.bottom - rect.top}px`;
-
-    const startClientX = marquee.startX + gridRect.left - grid.scrollLeft;
-    const startClientY = marquee.startY + gridRect.top - grid.scrollTop;
+    /* 选框几何用视口坐标计算，再换算成网格内容坐标来定位元素。 */
     const viewportRect = normalizedMarqueeRect(
-      startClientX,
-      startClientY,
+      marquee.startClientX,
+      marquee.startClientY,
       event.clientX,
       event.clientY,
     );
+    const left = viewportRect.left - gridRect.left + grid.scrollLeft;
+    const top = viewportRect.top - gridRect.top + grid.scrollTop;
+
+    marquee.element.style.left = `${left}px`;
+    marquee.element.style.top = `${top}px`;
+    marquee.element.style.width = `${viewportRect.right - viewportRect.left}px`;
+    marquee.element.style.height = `${viewportRect.bottom - viewportRect.top}px`;
+
     updatePresetMarqueeSelection(grid, viewportRect);
   });
 
   grid.addEventListener("pointerup", (event) => {
     if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
       const marquee = state.presetMarquee;
-      const gridRect = grid.getBoundingClientRect();
-      const startClientX = marquee.startX + gridRect.left - grid.scrollLeft;
-      const startClientY = marquee.startY + gridRect.top - grid.scrollTop;
       updatePresetMarqueeSelection(
         grid,
-        normalizedMarqueeRect(startClientX, startClientY, event.clientX, event.clientY),
+        normalizedMarqueeRect(
+          marquee.startClientX,
+          marquee.startClientY,
+          event.clientX,
+          event.clientY,
+        ),
       );
       finishPresetMarquee(event.pointerId);
     }
@@ -1915,6 +1934,7 @@ async function addPresets() {
 }
 
 async function addDroppedPresets(files) {
+  if (!files || !files.length) return;
   const paths = [];
   for (const file of files) {
     try {
@@ -3112,6 +3132,27 @@ async function setTheme(theme) {
   setStatus(theme === "light" ? "已切换为浅色主题" : "已切换为深色主题");
 }
 
+function applyCardStyle(cardStyle) {
+  const value = cardStyle === "overlay" ? "overlay" : "below";
+  document.documentElement.dataset.cardStyle = value;
+  const select = $("setCardStyle");
+  if (select) select.value = value;
+}
+
+async function setCardStyle(cardStyle) {
+  if (!hubHas("setCardStyle")) {
+    setStatus("主进程尚未提供卡片呈现方式设置接口", true);
+    return;
+  }
+  const result = await window.hub.setCardStyle(cardStyle);
+  if (!result || !result.ok) {
+    setStatus("保存卡片呈现方式失败：" + ((result && result.reason) || "未知原因"), true);
+    return;
+  }
+  applyCardStyle(cardStyle);
+  setStatus(cardStyle === "overlay" ? "已切换为卡片内显示" : "已切换为卡片下方显示");
+}
+
 /* 面板没有设置页：语言偏好存在共享的 ui_prefs.json，由 Hub 读写 */
 async function refreshUiPrefs() {
   const select = $("setPanelLang");
@@ -3121,10 +3162,12 @@ async function refreshUiPrefs() {
     const lang = (prefs && prefs.panelLang) || "zh";
     select.value = lang;
     applyTheme(prefs && prefs.theme);
+    applyCardStyle(prefs && prefs.cardStyle);
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
   } catch {
     select.value = "zh";
     applyTheme("dark");
+    applyCardStyle("below");
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage("zh");
   }
 }
@@ -3516,7 +3559,10 @@ function bind() {
   presetView.addEventListener("drop", async (event) => {
     event.preventDefault();
     presetView.classList.remove("drop-over");
-    await addDroppedPresets([...(event.dataTransfer?.files || [])]);
+    const files = [...(event.dataTransfer?.files || [])];
+    /* 图片/文本等非文件拖放没有 Files，直接忽略，不当成导入失败。 */
+    if (!files.length) return;
+    await addDroppedPresets(files);
   });
 
   $("btnRefresh").addEventListener("click", async () => {
@@ -3597,6 +3643,9 @@ function bind() {
   });
   $("setTheme").addEventListener("change", (event) => {
     setTheme(event.target.value);
+  });
+  $("setCardStyle").addEventListener("change", (event) => {
+    setCardStyle(event.target.value);
   });
   $("setAeGuard").addEventListener("change", (event) => {
     if (!(window.PreviewFlow && window.PreviewFlow.setAeGuardEnabled)) return;
