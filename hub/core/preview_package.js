@@ -6,6 +6,8 @@ const { pipeline } = require("node:stream/promises");
 const yauzl = require("yauzl");
 const yazl = require("yazl");
 const { createPluginResolver } = require("./effects");
+const catalog = require("./catalog");
+const effectIdentity = require("./effect_identity");
 const previewPaths = require("./preview_paths");
 
 const SCHEMA = "dreamengine.effect-previews";
@@ -306,6 +308,104 @@ function mergeDoc(target, incoming) {
   return { doc: output, incoming: incomingItems.length, replaced };
 }
 
+/* ---------- 导入：把包内条目对回本机身份 ---------- */
+
+/**
+ * 本机目录（catalog TSV + names.json）的预览身份索引。
+ *
+ * 匹配顺序与 effects.list 一致：matchName → previewKey（插件名+显示名）→ 显示名。
+ * 插件名与显示名都是可被汉化的用户可见字符串：导出方叫 "BCC" / "BCC Glow"，
+ * 本机汉化版可能叫 "BCC汉化" / "BCC 发光"，previewKey 因此对不上；显示名一层
+ * 会同时收录目录显示名与名字表里的中英名，尽量把同一个效果认出来。
+ */
+function localIdentityIndex(paths) {
+  const rows = catalog.readCatalogRows(paths).rows || [];
+  const names = catalog.readNames(paths);
+  const byMatchName = new Map();
+  const byPreviewKey = new Map();
+  const byDisplayName = new Map();
+  for (const row of rows) {
+    if (!row || !row.matchName) continue;
+    if (!byMatchName.has(row.matchName)) byMatchName.set(row.matchName, row);
+    const key = effectIdentity.previewKey(row.plugin, row.displayName);
+    if (key && !byPreviewKey.has(key)) byPreviewKey.set(key, row);
+    const record = names.get(row.matchName) || {};
+    for (const name of effectIdentity.normalizeNames(
+      row.displayName,
+      record.nameZh,
+      record.nameEn,
+    )) {
+      if (!byDisplayName.has(name)) byDisplayName.set(name, []);
+      const list = byDisplayName.get(name);
+      if (!list.includes(row)) list.push(row);
+    }
+  }
+  return { names, byMatchName, byPreviewKey, byDisplayName };
+}
+
+/** 包内条目 → 本机目录行；认不出来返回 null（保持原样，计入 orphaned） */
+function localRowFor(item, index) {
+  const matchName = String((item && item.matchName) || "");
+  if (matchName && index.byMatchName.has(matchName)) {
+    return index.byMatchName.get(matchName);
+  }
+  /* 内置效果不参与跨命名回退：ADBE 的 matchName 稳定，按名字硬凑反而可能把
+     内置预览挂到同名的第三方效果上。 */
+  if (String((item && item.plugin) || "") === "内置") return null;
+  const key = effectIdentity.normalizePreviewKey(item && item.previewKey) ||
+    effectIdentity.previewKey(item && item.plugin, item && item.displayName);
+  if (key && index.byPreviewKey.has(key)) return index.byPreviewKey.get(key);
+
+  const candidates = [];
+  const record = index.names.get(matchName) || {};
+  for (const name of effectIdentity.normalizeNames(
+    item && item.displayName,
+    record.nameZh,
+    record.nameEn,
+  )) {
+    for (const row of index.byDisplayName.get(name) || []) {
+      if (!candidates.includes(row)) candidates.push(row);
+    }
+  }
+  return effectIdentity.pickUniqueCandidate(candidates, item && item.plugin);
+}
+
+/**
+ * 把导入条目改写成本机身份（matchName / plugin / displayName / previewKey）。
+ *
+ * 包是按导出方的插件版本生成的：汉化插件的插件名、效果显示名与导出方不同，
+ * 插件升级又可能改 matchName。若只按 matchName 合并，这些预览会以导出方的
+ * matchName 落盘，本机效果库永远匹配不到（entryByMatchName 落空，previewKey
+ * 又因命名不同对不上），用户看到的就是「导入了预览包，插件却没有预览」。
+ * 能对上本机目录行时改用本机键，后续展示、批量渲染选择与取消渲染都按同一份身份走。
+ */
+function reconcilePluginDoc(doc, index) {
+  if (!doc || !Array.isArray(doc.items)) return doc;
+  const items = [];
+  const positionByMatchName = new Map();
+  for (const item of doc.items) {
+    if (!item) continue;
+    const row = localRowFor(item, index);
+    if (row) {
+      item.matchName = row.matchName;
+      item.plugin = row.plugin || item.plugin;
+      item.displayName = row.displayName || item.displayName;
+      const key = effectIdentity.previewKey(row.plugin, row.displayName);
+      if (key) item.previewKey = key;
+    }
+    const matchName = String(item.matchName || "");
+    /* 两条导出条目对到同一个本机效果时保留最后一条，避免索引里出现重复身份 */
+    if (matchName && positionByMatchName.has(matchName)) {
+      items[positionByMatchName.get(matchName)] = item;
+      continue;
+    }
+    if (matchName) positionByMatchName.set(matchName, items.length);
+    items.push(item);
+  }
+  doc.items = items;
+  return doc;
+}
+
 async function importEffectPreviews(paths, zipFile) {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "dreamengine-preview-"));
   try {
@@ -337,13 +437,17 @@ async function importEffectPreviews(paths, zipFile) {
     const pluginFile = paths.pluginManifest || path.join(paths.dataDir, "plugin_manifest.json");
     const localBuiltin = readJson(builtinFile, { version: 2, items: [], sheets: [] });
     const localPlugin = readJson(pluginFile, { version: 1, items: [], sheets: [] });
-    const builtinResult = mergeDoc(localBuiltin, remapDoc(manifest.builtin, fileMap));
-    const pluginResult = mergeDoc(localPlugin, remapDoc(manifest.plugin, fileMap));
+    /* 包内插件条目先对回本机目录身份，再按 matchName 合并：
+       汉化插件名/显示名与导出方不同时，导出方的 matchName 可能已经对不上本机。 */
+    const builtinIncoming = remapDoc(manifest.builtin, fileMap);
+    const pluginIncoming = reconcilePluginDoc(remapDoc(manifest.plugin, fileMap), localIdentityIndex(paths));
+    const builtinResult = mergeDoc(localBuiltin, builtinIncoming);
+    const pluginResult = mergeDoc(localPlugin, pluginIncoming);
 
     const oldDocs = [localBuiltin, localPlugin];
     const replacedNames = new Set([
-      ...(manifest.builtin && manifest.builtin.items || []),
-      ...(manifest.plugin && manifest.plugin.items || []),
+      ...(builtinIncoming && builtinIncoming.items || []),
+      ...(pluginIncoming && pluginIncoming.items || []),
     ].map((item) => String(item.matchName || "")));
     const oldFiles = new Set();
     for (const doc of oldDocs) for (const item of doc.items || []) {
