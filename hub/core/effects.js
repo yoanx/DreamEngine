@@ -376,6 +376,58 @@ function createPluginResolver(paths) {
   };
 }
 
+/**
+ * 插件预览条目按显示名建索引：条目自己的 displayName + 名字表里该 matchName 的
+ * 中英名。导出方的 matchName 若在本机名字表里，也能用它桥接到汉化后的目录名。
+ */
+function buildEntryByDisplayName(entries, names) {
+  const index = new Map();
+  for (const entry of entries) {
+    if (!entry) continue;
+    const record = names.get(entry.matchName) || {};
+    for (const name of effectIdentity.normalizeNames(
+      entry.displayName,
+      record.nameZh,
+      record.nameEn,
+    )) {
+      if (!index.has(name)) index.set(name, []);
+      const list = index.get(name);
+      if (!list.includes(entry)) list.push(entry);
+    }
+  }
+  return index;
+}
+
+/**
+ * 跨语言/跨版本的显示名回退。
+ *
+ * previewKey 由「插件名 + 显示名」拼成，两段都是用户可见字符串：汉化版插件会把
+ * 插件名（"BCC" → "BCC汉化"）和/或效果名（"BCC Glow" → "BCC 发光"）译成中文，
+ * 于是同一个效果在导出方与本机算出两个不同的键。插件升级/换装又可能改 matchName，
+ * 这两件事叠在一起时，导入的预览既不在 entryByMatchName 里、也不在 entryByPreviewKey
+ * 里，效果库就把它当成待渲染。
+ *
+ * 这里退到「只按显示名」匹配：目录行在名字表里的中英叫法（nameZh/nameEn）都参与，
+ * 并且只在候选唯一（或插件名相同的候选唯一）时才采用 —— 宁可继续显示待渲染，
+ * 也不能把别的插件的预览图挂到这条效果上。
+ */
+function entryByDisplayNameMatch(row, record, entryByDisplayName, usedEntries, allowBuiltin) {
+  const candidates = [];
+  for (const name of effectIdentity.normalizeNames(
+    row && row.displayName,
+    record && record.nameZh,
+    record && record.nameEn,
+  )) {
+    for (const entry of entryByDisplayName.get(name) || []) {
+      if (!entry || !entry.matchName || usedEntries.has(entry.matchName)) continue;
+      /* 内置预览只给内置条目用，别把「内置」的图挂到第三方效果上 */
+      if (!allowBuiltin && String(entry.plugin || "") === "内置") continue;
+      if (!candidates.includes(entry)) candidates.push(entry);
+    }
+  }
+  return effectIdentity.pickUniqueCandidate(candidates, row && row.plugin);
+}
+
 /** 目录行 → 渲染条目（有预览）或占位条目（待渲染/黑名单），source 由调用方决定 */
 function catalogItemFor(meta, entry, manifest, paths, blacklist, staticNames) {
   if (entry && (previewPattern(entry, paths) || hasWebpPreview(entry, paths))) {
@@ -472,6 +524,7 @@ function list(paths) {
     }
     if (key && !entryByPreviewKey.has(key)) entryByPreviewKey.set(key, entry);
   }
+  const entryByDisplayName = buildEntryByDisplayName(pluginEntries, names);
   const pluginPreviewNames = new Set(entryByMatchName.keys());
   const dedupedBuiltinItems = builtinItems.filter(
     (item) => !pluginPreviewNames.has(item.matchName),
@@ -486,17 +539,6 @@ function list(paths) {
     const matchName = String((row && row.matchName) || "");
     if (!matchName) return;
     const record = names.get(matchName) || {};
-    let entry = entryByMatchName.get(matchName) || null;
-    const previewKey = effectIdentity.previewKey(row.plugin, row.displayName || matchName);
-    if (!entry && previewKey) {
-      const byKey = entryByPreviewKey.get(previewKey);
-      if (byKey && !usedEntries.has(byKey.matchName)) entry = byKey;
-    }
-    const meta = pluginMeta(row, entry, names);
-    if (entry) usedEntries.add(entry.matchName);
-    const item = catalogItemFor(meta, entry, pluginDoc, paths, blacklist, staticNames);
-    /* generated 只认 plugin_manifest 命中；L1 内置预览是面板渲染的，不算生成 */
-    const generated = !!entry;
     /* 第三方目录里混进来的 AE 自带效果：
        · 名字表明确标了「内置」；或
        · 插件无法识别（其它插件）但分类是 AE 内置分类（沉浸式视频、生成等） */
@@ -504,6 +546,21 @@ function list(paths) {
     const builtinCategory =
       unknownPlugin && !!trimmed(row && row.category) && builtinCats.has(trimmed(row && row.category));
     const isBuiltin = isBuiltinCatalogRecord(record) || builtinCategory;
+    let entry = entryByMatchName.get(matchName) || null;
+    const previewKey = effectIdentity.previewKey(row.plugin, row.displayName || matchName);
+    if (!entry && previewKey) {
+      const byKey = entryByPreviewKey.get(previewKey);
+      if (byKey && !usedEntries.has(byKey.matchName)) entry = byKey;
+    }
+    if (!entry) {
+      /* 汉化插件名/显示名让 previewKey 对不上时，按显示名兜底 */
+      entry = entryByDisplayNameMatch(row, record, entryByDisplayName, usedEntries, isBuiltin);
+    }
+    const meta = pluginMeta(row, entry, names);
+    if (entry) usedEntries.add(entry.matchName);
+    const item = catalogItemFor(meta, entry, pluginDoc, paths, blacklist, staticNames);
+    /* generated 只认 plugin_manifest 命中；L1 内置预览是面板渲染的，不算生成 */
+    const generated = !!entry;
     /* 内置效果已接入统一效果渲染器；第三方条目只来自当前 catalog。 */
     const renderable = !!fromCatalog || isBuiltin;
     decorate(item, renderable, generated);
@@ -706,9 +763,11 @@ function clearPreview(paths, matchName) {
   const name = typeof matchName === "string" ? matchName.trim() : "";
   if (!name) return { ok: false, reason: "invalid_match_name", removed: 0, deleted: 0 };
   let previewKey = "";
+  let row = null;
   const catalogRows = catalog.readCatalogRows(paths);
-  for (const row of catalogRows.rows) {
-    if (row && row.matchName === name) {
+  for (const candidate of catalogRows.rows) {
+    if (candidate && candidate.matchName === name) {
+      row = candidate;
       previewKey = effectIdentity.previewKey(row.plugin, row.displayName);
       break;
     }
@@ -729,9 +788,25 @@ function clearPreview(paths, matchName) {
       effectIdentity.previewKey(item.plugin, item.displayName);
     return itemKey === previewKey;
   };
-  const removedItems = items.filter(sameIdentity);
+  let removedItems = items.filter(sameIdentity);
+  let fallbackEntry = null;
+  if (!removedItems.length && row) {
+    /* 汉化插件名/显示名让 previewKey 对不上时，按显示名找到效果库展示的同一条预览 */
+    const names = catalog.readNames(paths);
+    const record = names.get(row.matchName) || {};
+    fallbackEntry = entryByDisplayNameMatch(
+      row,
+      record,
+      buildEntryByDisplayName(items, names),
+      new Set(),
+      isBuiltinCatalogRecord(record) || String(row.plugin || "") === "内置",
+    );
+    if (fallbackEntry) removedItems = [fallbackEntry];
+  }
   if (!removedItems.length) return { ok: false, reason: "not_found", removed: 0, deleted: 0 };
-  const remaining = items.filter((item) => !sameIdentity(item));
+  const remaining = items.filter(
+    (item) => !sameIdentity(item) && item !== fallbackEntry,
+  );
 
   /* 候选文件 = 被删条目引用的图片；仍被剩余条目 / sheet 引用的跳过（共用拼图） */
   const candidates = new Set();
