@@ -809,6 +809,7 @@ body.sidebar-resizing {
 /* ---------- 预设网格 ---------- */
 
 .grid {
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -823,6 +824,20 @@ body.sidebar-resizing {
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
   overscroll-behavior: contain;
+}
+
+.grid.marquee-active {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.preset-marquee {
+  position: absolute;
+  z-index: 100;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 1px rgba(134, 174, 178, 0.12);
+  pointer-events: none;
 }
 
 .grid::-webkit-scrollbar {

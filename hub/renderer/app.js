@@ -37,6 +37,7 @@ const state = {
   effectGroupCollapsed: {},
   effectHoverStop: null,
   presetSelection: new Map(),
+  presetMarquee: null,
   presetHoldTimer: null,
   presetHoverStop: null,
   presetDeletePath: "",
@@ -1505,6 +1506,145 @@ function clearPresetSelection() {
   state.presetSelection.clear();
   updatePresetSelectionUI();
   setStatus("已清空预设选择");
+}
+
+function rectsIntersect(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function normalizedMarqueeRect(startX, startY, endX, endY) {
+  return {
+    left: Math.min(startX, endX),
+    top: Math.min(startY, endY),
+    right: Math.max(startX, endX),
+    bottom: Math.max(startY, endY),
+  };
+}
+
+function updatePresetMarqueeSelection(grid, marqueeRect) {
+  const marquee = state.presetMarquee;
+  if (!marquee) return;
+
+  state.presetSelection = new Map(marquee.baseSelection);
+  for (const card of grid.querySelectorAll(".card")) {
+    if (!rectsIntersect(card.getBoundingClientRect(), marqueeRect)) continue;
+    const path = card.dataset.path || "";
+    if (path) state.presetSelection.set(pathKey(path), path);
+  }
+  updatePresetSelectionUI();
+}
+
+function cancelPresetMarquee() {
+  const marquee = state.presetMarquee;
+  if (!marquee) return;
+  state.presetSelection = new Map(marquee.baseSelection);
+  marquee.element.remove();
+  marquee.grid.classList.remove("marquee-active");
+  if (marquee.grid.hasPointerCapture && marquee.grid.hasPointerCapture(marquee.pointerId)) {
+    marquee.grid.releasePointerCapture(marquee.pointerId);
+  }
+  state.presetMarquee = null;
+  updatePresetSelectionUI();
+}
+
+function finishPresetMarquee(pointerId) {
+  const marquee = state.presetMarquee;
+  if (!marquee || marquee.pointerId !== pointerId) return;
+  marquee.element.remove();
+  marquee.grid.classList.remove("marquee-active");
+  if (marquee.grid.hasPointerCapture && marquee.grid.hasPointerCapture(pointerId)) {
+    marquee.grid.releasePointerCapture(pointerId);
+  }
+  state.presetMarquee = null;
+  setStatus(
+    state.presetSelection.size
+      ? `已选择 ${state.presetSelection.size} 个预设`
+      : "已清空预设选择",
+  );
+}
+
+function bindPresetMarquee(grid) {
+  if (!grid) return;
+
+  grid.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (state.view !== "presets") return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest(".card, button, input, label, a")) return;
+
+    event.preventDefault();
+    cancelPresetHold();
+    const gridRect = grid.getBoundingClientRect();
+    const startX = event.clientX - gridRect.left + grid.scrollLeft;
+    const startY = event.clientY - gridRect.top + grid.scrollTop;
+    const append = event.ctrlKey || event.shiftKey;
+    const baseSelection = append ? new Map(state.presetSelection) : new Map();
+
+    const element = document.createElement("div");
+    element.className = "preset-marquee";
+    element.style.left = `${startX}px`;
+    element.style.top = `${startY}px`;
+    element.style.width = "0";
+    element.style.height = "0";
+    grid.appendChild(element);
+    grid.classList.add("marquee-active");
+
+    state.presetMarquee = {
+      pointerId: event.pointerId,
+      grid,
+      element,
+      startX,
+      startY,
+      baseSelection,
+    };
+
+    if (grid.setPointerCapture) grid.setPointerCapture(event.pointerId);
+  });
+
+  grid.addEventListener("pointermove", (event) => {
+    const marquee = state.presetMarquee;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    event.preventDefault();
+
+    const gridRect = grid.getBoundingClientRect();
+    const endX = event.clientX - gridRect.left + grid.scrollLeft;
+    const endY = event.clientY - gridRect.top + grid.scrollTop;
+    const rect = normalizedMarqueeRect(marquee.startX, marquee.startY, endX, endY);
+
+    marquee.element.style.left = `${rect.left}px`;
+    marquee.element.style.top = `${rect.top}px`;
+    marquee.element.style.width = `${rect.right - rect.left}px`;
+    marquee.element.style.height = `${rect.bottom - rect.top}px`;
+
+    const startClientX = marquee.startX + gridRect.left - grid.scrollLeft;
+    const startClientY = marquee.startY + gridRect.top - grid.scrollTop;
+    const viewportRect = normalizedMarqueeRect(
+      startClientX,
+      startClientY,
+      event.clientX,
+      event.clientY,
+    );
+    updatePresetMarqueeSelection(grid, viewportRect);
+  });
+
+  grid.addEventListener("pointerup", (event) => {
+    if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
+      const marquee = state.presetMarquee;
+      const gridRect = grid.getBoundingClientRect();
+      const startClientX = marquee.startX + gridRect.left - grid.scrollLeft;
+      const startClientY = marquee.startY + gridRect.top - grid.scrollTop;
+      updatePresetMarqueeSelection(
+        grid,
+        normalizedMarqueeRect(startClientX, startClientY, event.clientX, event.clientY),
+      );
+      finishPresetMarquee(event.pointerId);
+    }
+  });
+  grid.addEventListener("pointercancel", (event) => {
+    if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
+      cancelPresetMarquee();
+    }
+  });
 }
 
 function prunePresetSelection() {
@@ -3163,6 +3303,7 @@ function bindCardTilt(grid) {
 function bind() {
   bindCardTilt($("grid"));
   bindCardTilt($("effectGrid"));
+  bindPresetMarquee($("grid"));
   presetSidebar.init();
   effectSidebar.init();
   readEffectCollapsedGroups();
@@ -3257,6 +3398,7 @@ function bind() {
     trapModalFocus(event, $("presetDeleteDialog"));
     trapModalFocus(event, $("presetRenameDialog"));
     trapModalFocus(event, $("presetPreviewDialog"));
+    if (event.key === "Escape" && state.presetMarquee) cancelPresetMarquee();
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
