@@ -317,6 +317,15 @@ var AEV_PreviewGen = (function () {
                 }
             }
         } catch (eRq) {}
+        // 专用离线实例：每批结束后清一次 AE 内存缓存（图像 / 撤销栈）。
+        // 用户正在用的 AE 里绝不能做这件事（会清掉他自己的缓存与撤销历史）。
+        if (dedicatedTemplate) {
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.purgeCaches) {
+                    AEV_Assets.purgeCaches();
+                }
+            } catch (ePurge) {}
+        }
         return '{"removed":' + removed + ',"failed":' + failed + "}";
     }
 
@@ -792,6 +801,14 @@ var AEV_PreviewGen = (function () {
             for (var f = 0; f < freshComps.length; f++) {
                 try { freshComps[f].remove(); } catch (eFresh) {}
             }
+            // getFresh 为自定义背景导入的 footage 不在 freshComps 里；临时合成
+            // 已经删掉，这一批的导入素材也可以立即释放（keepAssets 只保留会话
+            // 缓存，不影响本批临时素材）。
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.disposeTemporary) {
+                    AEV_Assets.disposeTemporary();
+                }
+            } catch (eTemp) {}
             // 单批/离线渲染立即清理；面板批量生成延迟到整轮结束。
             if (!keepAssets) cleanupArtifacts(!!targetComp);
         }

@@ -436,15 +436,62 @@ var AEV_Assets = (function () {
                 } catch (eDep) {}
             }
         }
+        removed += disposeTemporary();
+        cache = {};
+        return removed;
+    }
+
+    /**
+     * 只清 getFresh 过程中导入的素材（footage），不动会话缓存。
+     *
+     * 自定义背景 / photo 默认图都会走 buildImportedPhoto，每导入一次就在
+     * 工程里留一个 FootageItem。逐条渲染预设时如果只在整轮结束才清，工程
+     * 里的素材会随条数线性增长（一条预设 1~2 个），AE 内存也一起涨。
+     * 临时合成删掉后这些 footage 已无人引用，可以立刻移除。
+     */
+    function disposeTemporary() {
+        var removed = 0;
         for (var t = 0; t < temporaryDeps.length; t++) {
             try {
                 temporaryDeps[t].remove();
                 removed++;
             } catch (eTemp) {}
         }
-        cache = {};
         temporaryDeps = [];
         return removed;
+    }
+
+    /**
+     * 清 AE 的渲染缓存（只在专用离线实例里调用）。
+     *
+     * 专用实例会连续渲几百条预览；即使每条都 remove 掉临时合成，AE 的
+     * 图像缓存与撤销栈仍会持续占用内存。逐批清掉这两个内存缓存可以避免
+     * AfterFX.exe 的 RSS 一路涨到几个 GB。故意不清磁盘缓存：那会让后续
+     * 批次重新解码素材，得不偿失。
+     *
+     * app.purge / PurgeTarget 在个别旧版本里不存在，调用方仍需 try/catch。
+     */
+    function purgeCaches() {
+        try {
+            if (typeof app === "undefined" || typeof app.purge !== "function") return false;
+            if (typeof PurgeTarget === "undefined") return false;
+            var did = false;
+            if (PurgeTarget.IMAGE_CACHES !== undefined) {
+                app.purge(PurgeTarget.IMAGE_CACHES);
+                did = true;
+            }
+            if (PurgeTarget.UNDO_CACHES !== undefined) {
+                app.purge(PurgeTarget.UNDO_CACHES);
+                did = true;
+            }
+            if (!did && PurgeTarget.ALL_CACHES !== undefined) {
+                app.purge(PurgeTarget.ALL_CACHES);
+                did = true;
+            }
+            return did;
+        } catch (ePurge) {
+            return false;
+        }
     }
 
     return {
@@ -457,6 +504,8 @@ var AEV_Assets = (function () {
         getFresh: getFresh,
         centerTextAsset: centerTextAsset,
         clear: clear,
-        dispose: dispose
+        dispose: dispose,
+        disposeTemporary: disposeTemporary,
+        purgeCaches: purgeCaches
     };
 })();

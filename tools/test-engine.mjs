@@ -929,6 +929,113 @@ test("photo 背景优先使用随包默认图，特殊素材仍保持专用类�
   assert.equal(assets.resolveBackground("", "C:/ext"), "");
 });
 
+test("getFresh 导入的背景 footage 可以按批单独释放", () => {
+  const removed = [];
+  class FileMock {
+    constructor(path) {
+      this.path = String(path || "").replace(/\\/g, "/");
+      this.fsName = this.path;
+      this.exists = /preview-default\.png$/.test(this.path);
+    }
+  }
+  class ImportOptionsMock {
+    constructor(file) { this.file = file; }
+  }
+  function FootageMock(name) {
+    this.name = name;
+    this.width = 1920;
+    this.height = 1080;
+    this.duration = 0.1;
+    this.frameRate = 30;
+    this.mainSource = { isStill: true, file: { name, fsName: name } };
+  }
+  FootageMock.prototype.remove = function remove() { removed.push(this.name); };
+  function LayerMock() {}
+  LayerMock.prototype.property = function property() { return { property: () => ({ setValue() {} }) }; };
+  function CompMock(name) {
+    this.name = name;
+    this.numLayers = 0;
+  }
+  CompMock.prototype.layers = {
+    add() { return new LayerMock(); },
+  };
+  CompMock.prototype.remove = function remove() { removed.push(this.name); };
+  let imported = 0;
+  const ctx = loadModules([`${ENGINE}/assets.jsx`], {
+    File: FileMock,
+    ImportOptions: ImportOptionsMock,
+    app: {
+      project: {
+        importFile() { imported++; return new FootageMock("bg-" + imported); },
+        items: { addComp: (name) => new CompMock(name) },
+      },
+    },
+  });
+  const assets = ctx.AEV_Assets;
+  const first = assets.getFresh("photo", 64, "C:/ext/assets/preview-default.png");
+  const second = assets.getFresh("photo", 64, "C:/ext/assets/preview-default.png");
+  assert.equal(imported, 2, "每次 getFresh 都要导入一份独立背景");
+  assert.notEqual(first, second);
+  assert.equal(assets.disposeTemporary(), 2, "两批导入的 footage 都应被移除");
+  assert.deepEqual(removed, ["bg-1", "bg-2"]);
+  assert.equal(assets.disposeTemporary(), 0, "重复释放不应报错或重复移除");
+  assert.equal(removed.length, 2);
+});
+
+test("专用渲染实例按批清 AE 图像缓存与撤销栈", () => {
+  const purged = [];
+  const ctx = loadModules([`${ENGINE}/assets.jsx`], {
+    app: { purge: (target) => purged.push(target) },
+    PurgeTarget: { IMAGE_CACHES: "image", UNDO_CACHES: "undo", ALL_CACHES: "all" },
+  });
+  assert.equal(ctx.AEV_Assets.purgeCaches(), true);
+  assert.deepEqual(purged, ["image", "undo"], "只清内存缓存，不清磁盘缓存");
+});
+
+test("cleanupArtifacts 只在专用模板工程里清 AE 缓存", () => {
+  const purged = [];
+  const app = {
+    project: {
+      numItems: 0,
+      item() { return null; },
+      renderQueue: { numItems: 0, item() { return null; } },
+    },
+  };
+  const ctx = loadModules([`${ENGINE}/previewgen.jsx`], {
+    app,
+    CompItem: function CompItem() {},
+    FootageItem: function FootageItem() {},
+    AEV_Assets: { dispose() {}, purgeCaches() { purged.push(1); } },
+  });
+  ctx.AEV_PreviewGen.cleanupArtifacts(false);
+  assert.equal(purged.length, 0, "用户正在用的 AE 不能被清缓存");
+  ctx.AEV_PreviewGen.cleanupArtifacts(true);
+  assert.equal(purged.length, 1, "专用模板工程每批结束应清一次");
+});
+
+test("面板预览缓存有上限，并在离开预览视图/面板隐藏时释放", () => {
+  const lib = stripComments(read("cep/com.dreamengine.panel/js/library.js"));
+  assert.match(lib, /var FRAME_IMAGE_LIMIT = \d+/, "帧图预加载缓存必须有条数上限");
+  assert.match(lib, /frameImageOrder\.shift\(\)/, "超过上限时要淘汰最旧的帧图");
+  assert.match(lib, /var PREVIEW_DATA_CACHE_MAX_CHARS = \d+ \* 1024 \* 1024/,
+    "外部预览 base64 缓存必须有字节预算");
+  assert.match(lib, /delete state\.previewDataCache\[oldest\]/, "超出预算时要淘汰最旧的 base64");
+  assert.match(lib, /function clearPreviewCaches\(\)/);
+  assert.match(lib, /if \(document\.hidden\) \{[\s\S]{0,200}clearPreviewCaches\(\)/,
+    "面板隐藏时应释放预览缓存");
+  assert.match(lib, /view === "curve" \|\| view === "materials"\) clearPreviewCaches\(\)/,
+    "切到曲线/素材库时应释放预览缓存");
+});
+
+test("预设与效果批量渲染结束时释放 getFresh 导入的素材", () => {
+  const preset = stripComments(read(`${ENGINE}/preset_preview.jsx`));
+  const gen = stripComments(read(`${ENGINE}/previewgen.jsx`));
+  assert.match(preset, /AEV_Assets\.disposeTemporary\(\)/);
+  assert.match(gen, /AEV_Assets\.disposeTemporary\(\)/);
+  assert.match(preset, /AEV_Assets\.purgeCaches\(\)/);
+  assert.match(gen, /AEV_Assets\.purgeCaches\(\)/);
+});
+
 test("自定义效果背景只改变通用画面类效果的缓存指纹", () => {
   function FileMock(path) {
     this.path = String(path);
