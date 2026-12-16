@@ -35,6 +35,7 @@ const SCENES = new Set([
   "shape-mask",
   "adjustment",
   "two-layer-input",
+  "transition",
   "3d-camera",
 ]);
 const VALUE_TYPES = new Set(["number", "boolean", "array"]);

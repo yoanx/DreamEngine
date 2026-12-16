@@ -2210,14 +2210,14 @@
       const added = (result && result.added) || [];
       const errors = (result && result.errors) || [];
       if (!added.length) {
-        setStatus(errors.length ? "图片无法解码为 PNG，未添加背景" : "未添加背景", true);
+        setStatus(errors.length ? "图片无法处理，未添加背景" : "未添加背景", true);
         return;
       }
       flow.plan.config.background = added[0];
       await fillBackgroundSelect();
       select.value = added[0];
       setStatus(
-        "已转换为 PNG：" +
+        "已添加背景：" +
           String(added[0]).split(/[\\/]/).pop() +
           (errors.length ? "；" + errors.length + " 个文件失败" : ""),
       );

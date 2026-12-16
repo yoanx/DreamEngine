@@ -120,7 +120,7 @@ var AEV_PresetPreview = (function () {
             var file = files[f];
             if (!(file instanceof File)) continue;
             var lower = String(file.name).toLowerCase();
-            if (!/\.(png|jpg|jpeg|tif|tiff|bmp|psd|ai)$/.test(lower)) continue;
+            if (!/\.(png|jpg|jpeg|tif|tiff|bmp|psd|ai|gif)$/.test(lower)) continue;
             items.push('{"id":' + jsonText(file.fsName) +
                        ',"name":' + jsonText(displayName(file.name)) + ',"builtin":false}');
         }
@@ -656,6 +656,18 @@ var AEV_PresetPreview = (function () {
             var scale = Math.max(size / w, size / h) * 100;
             layer.property("ADBE Transform Group").property("ADBE Scale").setValue([scale, scale]);
         } catch (e3) {}
+        // 动图先开时间重映射（此时 outPoint 还停在源素材结尾，AE 按原速建关键帧），
+        // 再延长 outPoint；顺序反了会把整段源素材拉伸到预览时长，变成慢放。
+        if (typeof AEV_Assets !== "undefined" && AEV_Assets.loopAnimatedFootage) {
+            AEV_Assets.loopAnimatedFootage(layer, imported);
+        }
+        // 素材层要覆盖整段预览：静态图短一点无所谓，但 GIF 的 outPoint
+        // 只到源素材结束就会中途消失。
+        try {
+            var need = MAX_SPAN_SECONDS + 2;
+            if (Number(comp.duration) < need) comp.duration = need;
+            layer.outPoint = need;
+        } catch (eOut) {}
         return {
             layer: layer,
             targets: [{ comp: comp, layer: layer }]
@@ -718,24 +730,47 @@ var AEV_PresetPreview = (function () {
         return { layer: nested, targets: [{ comp: stage, layer: body }] };
     }
 
-    /** 转场直接落在输出合成里：前景默认图，后景形状层，预设只作用前景。 */
+    /** 转场直接落在输出合成里：前景默认图，后景第二张照片，预设只作用前景。 */
     function addTransitionStage(comp, size, trash, fps, sheetIndex, extensionPath) {
         var bg = comp.layers.addSolid([0.06, 0.07, 0.08], "transitionBg", size, size, 1);
         bg.moveToEnd();
         var bottom = null;
+        // 后景优先用第二张照片（photo-alt）：转场擦掉前景后露出的必须是
+        // 和前景明显不同的画面，否则单张静态图转场看起来像没生效。
         try {
-            bottom = comp.layers.addShape();
-            bottom.name = "transitionShape";
-            var root = bottom.property("ADBE Root Vectors Group");
-            var group = root.addProperty("ADBE Vector Group");
-            var contents = group.property("ADBE Vectors Group");
-            var rect = contents.addProperty("ADBE Vector Shape - Rect");
-            rect.property("ADBE Vector Rect Size").setValue([size * 0.78, size * 0.78]);
-            var fill = contents.addProperty("ADBE Vector Graphic - Fill");
-            fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
-            bottom.property("ADBE Transform Group").property("ADBE Position")
-                .setValue([size / 2, size / 2]);
+            var bottomAsset = AEV_Assets.getFresh("photo-alt", TEXT_STAGE_HEIGHT, "");
+            if (bottomAsset) {
+                trash.comps.push(bottomAsset);
+                bottomAsset.duration = MAX_SPAN_SECONDS + 2;
+                for (var bi = 1; bi <= bottomAsset.numLayers; bi++) {
+                    try { bottomAsset.layer(bi).outPoint = MAX_SPAN_SECONDS + 2; } catch (eBottomOut) {}
+                }
+                bottom = comp.layers.add(bottomAsset);
+                bottom.name = "transitionBack";
+                bottom.property("ADBE Transform Group").property("ADBE Position")
+                    .setValue([size / 2, size / 2]);
+                var bottomScale = size / TEXT_STAGE_HEIGHT * 100;
+                bottom.property("ADBE Transform Group").property("ADBE Scale")
+                    .setValue([bottomScale, bottomScale]);
+            }
         } catch (eBottom) {}
+        if (!bottom) {
+            try {
+                bottom = comp.layers.addShape();
+                bottom.name = "transitionShape";
+                var root = bottom.property("ADBE Root Vectors Group");
+                var group = root.addProperty("ADBE Vector Group");
+                var contents = group.property("ADBE Vectors Group");
+                var rect = contents.addProperty("ADBE Vector Shape - Rect");
+                rect.property("ADBE Vector Rect Size").setValue([size * 0.78, size * 0.78]);
+                var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+                fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
+                bottom.property("ADBE Transform Group").property("ADBE Position")
+                    .setValue([size / 2, size / 2]);
+            } catch (eShape) {
+                bottom = null;
+            }
+        }
         if (!bottom) {
             bottom = comp.layers.addSolid([0.18, 0.68, 0.76], "transitionBottom", size, size, 1);
             bottom.moveToEnd();
@@ -760,7 +795,7 @@ var AEV_PresetPreview = (function () {
         if (!top) top = comp.layers.addSolid([0.82, 0.24, 0.16], "transitionTop", size, size, 1);
         return {
             layer: top,
-            // 转场只作用在前景；背景形状层负责被擦除后透出的画面。
+            // 转场只作用在前景；后景照片负责被擦除后透出的画面。
             targets: [{ comp: comp, layer: top }]
         };
     }

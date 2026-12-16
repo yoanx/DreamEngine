@@ -213,7 +213,7 @@ var AEV_PreviewGen = (function () {
         var source = File.openDialog("选择效果预览背景");
         if (!source) return '{"status":"cancelled"}';
         var name = String(source.name || "");
-        if (!/\.(png|jpe?g|bmp|tiff?)$/i.test(name)) {
+        if (!/\.(png|jpe?g|bmp|tiff?|gif)$/i.test(name)) {
             return result("error", [["reason", "unsupported_image"]]);
         }
 
@@ -549,10 +549,10 @@ var AEV_PreviewGen = (function () {
 
                 // 场景决定临时合成怎么搭（设计文档 §4.3 的八类枚举）：
                 //   文本类必须落在文本层，否则文本效果静默失效；
-                //   两层输入类必须在下面垫背景 + 高对比图案，否则效果加上了但画面不变。
-                // AE 里图层 1 在最上面，后 add 的盖在前面，所以按「背景 → 图案 → 效果层」
-                // 的顺序添加，就得到 [effect, pattern, bg] 这个目标叠层。
-                var layout = { base: "photo", needBg: false, needSource: false };
+                //   两层输入类必须在下面垫背景 + 第二输入，否则效果加上了但画面不变。
+                // AE 里图层 1 在最上面，后 add 的盖在前面，所以按「背景 → 第二输入 → 效果层」
+                // 的顺序添加，就得到 [effect, source, bg] 这个目标叠层。
+                var layout = { base: "photo", needBg: false, needSource: false, sourceKind: "pattern" };
                 var category = categoryForMatchName(matchName);
                 if (typeof AEV_Recipe !== "undefined") {
                     layout = AEV_Recipe.layoutFor(AEV_Recipe.sceneFor(matchName, category));
@@ -564,7 +564,10 @@ var AEV_PreviewGen = (function () {
                     cell.layers.add(sceneOf("solid"));
                 }
                 if (layout.needSource) {
-                    var sourceLayer = cell.layers.add(sceneOf("pattern"));
+                    // 第二输入默认是高对比图案（置换图/复合模糊）；转场用第二张照片，
+                    // 擦除后露出的背景和前景是两幅不同画面，预览才直观。
+                    var sourceKind = layout.sourceKind || "pattern";
+                    var sourceLayer = cell.layers.add(sceneOf(sourceKind));
                     // 第二输入层必须关掉可见性——这是 AE 里用置换/遮罩图层的标准做法：
                     // 它只作为输入参与运算，不该出现在画面上。留着可见会把效果结果盖住。
                     try {
