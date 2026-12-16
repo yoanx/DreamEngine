@@ -44,7 +44,7 @@ const { convertPresetPreviews } = require("./core/preset_preview_format");
 const update = require("./core/update");
 const packageInfo = require("./package.json");
 const {
-  importImageAsPng,
+  importBackgroundFile,
   isPngFile,
 } = require("./core/backgrounds");
 
@@ -572,10 +572,13 @@ function registerIpc() {
     ];
     const extra = [];
     try {
-      /* 只列出现有 PNG：转换/删除源图只发生在显式的 backgrounds:add */
+      /* 只列出现有 PNG/GIF：转换/删除源图只发生在显式的 backgrounds:add。
+         GIF 保留原文件（动图），其它图片在添加时已转成 PNG。 */
       for (const name of fs.readdirSync(paths.backgrounds)) {
         const fullPath = path.join(paths.backgrounds, name);
-        if (!/\.png$/i.test(name) || !isPngFile(fullPath)) continue;
+        const isPng = /\.png$/i.test(name) && isPngFile(fullPath);
+        const isGif = /\.gif$/i.test(name);
+        if (!isPng && !isGif) continue;
         extra.push({
           id: fullPath,
           label: name.replace(/\.[^.]+$/, "") + "（自定义）",
@@ -592,7 +595,7 @@ function registerIpc() {
       title: "添加预览背景",
       buttonLabel: "添加",
       properties: ["openFile", "multiSelections"],
-      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff"] }],
+      filters: [{ name: "图片", extensions: ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif"] }],
     });
     if (result.canceled || !result.filePaths.length) return { added: [] };
 
@@ -600,8 +603,8 @@ function registerIpc() {
     const added = [];
     const errors = [];
     for (const source of result.filePaths) {
-      if (!/\.(png|jpe?g|webp|bmp|tiff?)$/i.test(source)) continue;
-      const imported = importImageAsPng({
+      if (!/\.(png|jpe?g|webp|bmp|tiff?|gif)$/i.test(source)) continue;
+      const imported = importBackgroundFile({
         source,
         targetDir: paths.backgrounds,
         nativeImage,

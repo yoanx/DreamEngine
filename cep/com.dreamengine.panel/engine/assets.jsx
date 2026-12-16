@@ -4,6 +4,8 @@
 // 设计文档 §4.4 要求四套固定素材，一次配置长期复用。这里做成按需生成 + 会话内缓存：
 //   photo  复合画面（底 + 色块 + 文字 + 高频细线）—— 默认场景，能同时体现
 //          模糊、发光、变形、调色、锐化、噪波
+//   photo-alt 第二张照片（暖色调 + 竖条 + 圆 + 文字）—— 转场预览的后景，
+//          构图/色调和 photo 明显不同，擦除时一眼能分清前景和背景
 //   text   纯文本层 —— 文本类效果专用（文本预设作用在非文本层上会静默失效）
 //   solid  纯色 —— 少数只作用于纯色/背景的效果
 //   shape  形状层（圆 + 星）—— 形状/描边/蒙版类
@@ -20,7 +22,7 @@
 // ============================================================
 
 var AEV_Assets = (function () {
-    var VERSION = "photo-v4";
+    var VERSION = "photo-v5";
     var cache = {};
     var temporaryDeps = [];
 
@@ -113,6 +115,79 @@ var AEV_Assets = (function () {
         return scene;
     }
 
+    /**
+     * 第二张照片：暖色调 + 竖向色块 + 橙色圆 + 文字 "BG"。
+     *
+     * 转场预览需要前景、背景两张一眼能分开的画面。photo 是冷色调、横向细线、
+     * 青色主块 + "AE"；这里刻意反过来：暖底、竖条、橙色圆 + "BG"，
+     * 擦除/推移类转场在预览里才能看出「背景从下面露出来」。
+     */
+    function buildPhotoAlt(size) {
+        var scene = app.project.items.addComp("DE_asset_photo_alt_" + size, size, size, 1, 1, 30);
+
+        var bg = scene.layers.addSolid([0.93, 0.78, 0.55], "bg", size, size, 1);
+        bg.moveToEnd();
+
+        var barColor = [0.45, 0.2, 0.12];
+        var barW = Math.round(size * 0.06);
+        for (var i = 0; i < 4; i++) {
+            var x = Math.round(size * (0.14 + i * 0.24));
+            var bar = scene.layers.addSolid(barColor, "bar" + i, barW, size, 1);
+            bar.property("ADBE Transform Group").property("ADBE Position")
+                .setValue([x, Math.round(size * 0.5)]);
+        }
+
+        var disc = scene.layers.addSolid([0.98, 0.55, 0.18], "disc", size, size, 1);
+        var mask = disc.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+        var radius = Math.round(size * 0.3);
+        mask.property("ADBE Mask Shape")
+            .setValue(ellipseAt(size * 0.5, size * 0.5, radius, radius));
+
+        var text = scene.layers.addText("BG");
+        var textProp = text.property("ADBE Text Properties").property("ADBE Text Document");
+        var doc = textProp.value;
+        doc.fontSize = Math.round(size * 0.2);
+        doc.fillColor = [0.24, 0.1, 0.06];
+        textProp.setValue(doc);
+        text.property("ADBE Transform Group").property("ADBE Position")
+            .setValue([Math.round(size * 0.5), Math.round(size * 0.55)]);
+
+        return scene;
+    }
+
+    /** 导入的 footage 是否带时间轴（GIF / 视频）；静态 PNG/JPG 返回 false。 */
+    function isAnimatedFootage(imported) {
+        try {
+            var source = imported.mainSource;
+            if (source && source.isStill === true) return false;
+            var frameRate = Number(imported.frameRate) || 30;
+            return Number(imported.duration) > 1 / frameRate + 0.001;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    /**
+     * 让动图在合成时长内循环。
+     *
+     * footage 层默认只播到源素材结束；sceneOf / 预设舞台会把 outPoint 延长到
+     * 预览时长，超出源时长的部分默认停在最后一帧。给时间重映射加
+     * loopOut("cycle") 后，超出部分按源时长循环，GIF 才会一直动。
+     * 静态图不开时间重映射，保持原有路径不变。
+     */
+    function loopAnimatedFootage(layer, imported) {
+        if (!isAnimatedFootage(imported)) return false;
+        try {
+            layer.timeRemapEnabled = true;
+            var remap = layer.property("ADBE Time Remapping");
+            if (!remap) return false;
+            remap.expression = 'loopOut("cycle")';
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     /** 用用户图片替换通用 photo 素材；文字/形状等专用素材保持不变。 */
     function buildImportedPhoto(size, background) {
         var source = new File(String(background || ""));
@@ -146,6 +221,7 @@ var AEV_Assets = (function () {
             layer.property("ADBE Transform Group").property("ADBE Position")
                 .setValue([size / 2, size / 2]);
         } catch (eLayout) {}
+        loopAnimatedFootage(layer, imported);
         return { comp: scene, dep: imported };
     }
 
@@ -279,7 +355,8 @@ var AEV_Assets = (function () {
 
     /**
      * 取（必要时生成）指定类型的标准素材。
-     * kind: "photo" | "text" | "solid" | "shape" | "pattern"
+     * kind: "photo" | "photo-alt" | "text" | "solid" | "shape" | "pattern"
+     * 只有 photo 支持用户自定义背景；photo-alt 是转场专用的固定第二画面。
      */
     function get(kind, size, background) {
         var resolvedSize = size || 256;
@@ -301,6 +378,7 @@ var AEV_Assets = (function () {
         else if (resolvedKind === "solid") comp = buildSolid(resolvedSize);
         else if (resolvedKind === "shape") comp = buildShape(resolvedSize);
         else if (resolvedKind === "pattern") comp = buildPattern(resolvedSize);
+        else if (resolvedKind === "photo-alt") comp = buildPhotoAlt(resolvedSize);
         else comp = buildPhoto(resolvedSize);
 
         return remember(resolvedKind, resolvedSize, background, comp, deps);
@@ -330,6 +408,7 @@ var AEV_Assets = (function () {
         if (resolvedKind === "solid") return buildSolid(resolvedSize);
         if (resolvedKind === "shape") return buildShape(resolvedSize);
         if (resolvedKind === "pattern") return buildPattern(resolvedSize);
+        if (resolvedKind === "photo-alt") return buildPhotoAlt(resolvedSize);
         return buildPhoto(resolvedSize);
     }
 
@@ -373,6 +452,7 @@ var AEV_Assets = (function () {
         fingerprint: fingerprint,
         backgroundFingerprint: backgroundFingerprint,
         resolveBackground: resolveBackground,
+        loopAnimatedFootage: loopAnimatedFootage,
         get: get,
         getFresh: getFresh,
         centerTextAsset: centerTextAsset,

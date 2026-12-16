@@ -603,6 +603,31 @@ test("文字预设只搭纯色底，文字舞台失败时回退视觉目标", ()
   assert.match(src, /bgLayer\.remove\(\)/);
 });
 
+test("转场舞台用第二张照片当后景，两层都覆盖整段预览", () => {
+  const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
+  const start = src.indexOf("function addTransitionStage");
+  const end = src.indexOf("function addCreativeStage", start);
+  assert.ok(start >= 0 && end > start, "addTransitionStage 必须存在且顺序稳定");
+  const fn = src.slice(start, end);
+
+  // 后景优先用 photo-alt（内置固定画面，不受用户自定义背景影响）
+  assert.match(fn, /AEV_Assets\.getFresh\("photo-alt", TEXT_STAGE_HEIGHT, ""\)/);
+  assert.match(fn, /bottom\.name = "transitionBack";/);
+  assert.match(fn, /var bottomScale = size \/ TEXT_STAGE_HEIGHT \* 100;/);
+  // 形状/纯色只做失败回退，不能是默认后景
+  assert.ok(
+    fn.indexOf('getFresh("photo-alt"') < fn.indexOf("addShape()"),
+    "photo-alt 必须先于形状回退",
+  );
+
+  // 前景、后景的素材时长与图层 outPoint 都延长到最大预设时长
+  const spans = fn.match(/MAX_SPAN_SECONDS \+ 2/g) || [];
+  assert.ok(spans.length >= 4, "两层都要延长到 MAX_SPAN_SECONDS + 2，实际 " + spans.length);
+
+  // 预设只作用在前景
+  assert.match(fn, /targets: \[\{ comp: comp, layer: top \}\]/);
+});
+
 test("转场和 Image 舞台使用默认渲染图，转场先创建双图层再落前景", () => {
   const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
   assert.match(src, /function defaultPhotoPath\(/);

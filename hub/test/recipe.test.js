@@ -30,10 +30,13 @@ vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(RECIPE_FILE, "utf8"), sandbox, { filename: RECIPE_FILE });
 const recipe = sandbox.AEV_Recipe;
 
-test("插件转场按两层输入搭场景，内置转场保持单层", () => {
-  assert.equal(recipe.sceneFor("Universe_Transitions_Linear_Wip", "RG Universe Transitions"), "two-layer-input");
-  assert.equal(recipe.sceneFor("S_WipeClouds", "Sapphire Transitions"), "two-layer-input");
+test("插件转场用独立 transition 场景，内置转场保持单层", () => {
+  assert.equal(recipe.sceneFor("Universe_Transitions_Linear_Wip", "RG Universe Transitions"), "transition");
+  assert.equal(recipe.sceneFor("S_WipeClouds", "Sapphire Transitions"), "transition");
   assert.equal(recipe.sceneFor("ADBE Linear Wipe", "Transition"), "footage-2d");
+  // 转场第二输入是另一张照片；置换/模糊类仍是高对比图案
+  assert.equal(recipe.layoutFor("transition").sourceKind, "photo-alt");
+  assert.equal(recipe.layoutFor("two-layer-input").sourceKind, "pattern");
 });
 
 function makeGroup(props) {
@@ -166,7 +169,7 @@ test("只把内置效果的原图混合控件设为 0", () => {
 });
 
 test("Sapphire Transitions 使用两层输入并只开启 Auto Trans", () => {
-  assert.equal(recipe.sceneFor("S_Dissolve", "Sapphire Transitions"), "two-layer-input");
+  assert.equal(recipe.sceneFor("S_Dissolve", "Sapphire Transitions"), "transition");
   assert.equal(recipe.sceneFor("S_Glow", "Sapphire Lighting"), "footage-2d");
   assert.equal(recipe.isSapphireTransition("S_WipeCircle", "Sapphire Transitions"), true);
   assert.equal(recipe.isSapphireTransition("S_Glow", "Sapphire Lighting"), false);

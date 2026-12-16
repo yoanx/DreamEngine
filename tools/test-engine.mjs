@@ -556,6 +556,17 @@ test("recipe 按效果类型推断场景，文本类落 text", () => {
   assert.equal(recipe.sceneFor("Anything", "表达式控制"), "no-preview");
 });
 
+test("转场类效果单独识别：Sapphire / 复数 Transitions 分类走 transition 场景", () => {
+  const ctx = loadModules([`${ENGINE}/recipe.jsx`]);
+  const recipe = ctx.AEV_Recipe;
+  // 插件转场需要前景 + 背景两层，且背景要换成第二张照片
+  assert.equal(recipe.sceneFor("S_Glow", "Sapphire Transitions"), "transition");
+  assert.equal(recipe.sceneFor("RG Transition", "Transitions"), "transition");
+  assert.equal(recipe.isSapphireTransition("S_Glow", "Sapphire Transitions"), true);
+  // AE 内置转场的分类是单数 Transition，不是插件转场，不能误判
+  assert.equal(recipe.sceneFor("ADBE Linear Wipe", "Transition"), "footage-2d");
+});
+
 test("两层输入类效果单独识别，不能落到 footage-2d", () => {
   const ctx = loadModules([`${ENGINE}/recipe.jsx`]);
   const recipe = ctx.AEV_Recipe;
@@ -577,7 +588,7 @@ test("两层输入类效果单独识别，不能落到 footage-2d", () => {
   }
 });
 
-test("场景布局描述准确：两层输入要背景+图案，调整层只要背景", () => {
+test("场景布局描述准确：两层输入要背景+图案，转场第二输入用第二张照片", () => {
   const ctx = loadModules([`${ENGINE}/recipe.jsx`]);
   const recipe = ctx.AEV_Recipe;
 
@@ -585,6 +596,13 @@ test("场景布局描述准确：两层输入要背景+图案，调整层只要�
   assert.equal(two.needBg, true);
   assert.equal(two.needSource, true);
   assert.equal(two.base, "photo");
+  assert.equal(two.sourceKind, "pattern", "置换/复合模糊类仍用高对比图案");
+
+  const transition = recipe.layoutFor("transition");
+  assert.equal(transition.base, "photo");
+  assert.equal(transition.needBg, true);
+  assert.equal(transition.needSource, true);
+  assert.equal(transition.sourceKind, "photo-alt", "转场第二输入用另一张照片");
 
   const adj = recipe.layoutFor("adjustment");
   assert.equal(adj.needBg, true);
@@ -598,6 +616,8 @@ test("场景布局描述准确：两层输入要背景+图案，调整层只要�
   const unknown = recipe.layoutFor("no-such-scene");
   assert.equal(unknown.base, "photo");
   assert.equal(unknown.needBg, false);
+  assert.equal(unknown.needSource, false);
+  assert.equal(unknown.sourceKind, "pattern");
 });
 
 test("bindLayers 只碰图层选择器，不动其它参数", () => {
@@ -634,8 +654,8 @@ test("recipe 场景到素材类型映射完整", () => {
   assert.equal(recipe.assetKindFor("text"), "text");
   assert.equal(recipe.assetKindFor("solid-2d"), "solid");
   assert.equal(recipe.assetKindFor("shape-mask"), "shape");
-  // 其余场景先用复合画面顶上
-  for (const scene of ["footage-2d", "adjustment", "two-layer-input", "3d-camera"]) {
+  // 其余场景先用复合画面顶上（转场前景也是 photo，第二输入另算 sourceKind）
+  for (const scene of ["footage-2d", "adjustment", "two-layer-input", "transition", "3d-camera"]) {
     assert.equal(recipe.assetKindFor(scene), "photo");
   }
 });
@@ -804,7 +824,7 @@ test("L1 包里的 manifest 与 previews.tsv 条目一致，且都带指纹", ()
 
 test("assets 按类型生成五套素材并复用缓存", () => {
   const code = stripComments(read(`${ENGINE}/assets.jsx`));
-  assert.match(code, /var VERSION = "photo-v4";/);
+  assert.match(code, /var VERSION = "photo-v5";/);
   assert.match(code, /function buildPhoto/);
   assert.match(code, /function buildText/);
   assert.match(code, /function buildSolid/);
@@ -812,9 +832,84 @@ test("assets 按类型生成五套素材并复用缓存", () => {
   // 两层输入类效果需要高对比图案当第二输入
   assert.match(code, /function buildPattern/);
   assert.match(code, /resolvedKind === "pattern"/);
+  // 转场预览需要和 photo 明显不同的第二张照片
+  assert.match(code, /function buildPhotoAlt/);
+  assert.match(code, /resolvedKind === "photo-alt"/);
+  // 导入的 GIF 是带时间轴的 footage：延长 outPoint 后还要循环，否则停在最后一帧
+  assert.match(code, /function loopAnimatedFootage/);
+  assert.match(code, /layer\.timeRemapEnabled = true;/);
+  assert.match(code, /loopOut\("cycle"\)/);
   assert.match(code, /cache\[key\(kind, size, background\)\] = \{ item: comp, deps: deps \|\| \[\] \};/);
   assert.match(code, /function dispose\(\)/);
   assert.match(code, /entry\.item\.remove\(\)/);
+});
+
+test("photo-alt 是独立素材：暖色第二画面，供转场后景使用", () => {
+  class PropMock {
+    constructor() { this.value = [0, 0, 0]; }
+    setValue(value) { this.value = value; }
+  }
+  class LayerMock {
+    constructor(kind) { this.kind = kind; this.transform = {}; }
+    property(name) {
+      if (name === "ADBE Transform Group") {
+        const transform = this.transform;
+        return {
+          property(propName) {
+            if (!transform[propName]) transform[propName] = new PropMock();
+            return transform[propName];
+          },
+        };
+      }
+      if (name === "ADBE Mask Parade") {
+        return { addProperty: () => ({ property: () => ({ setValue() {} }) }) };
+      }
+      if (name === "ADBE Text Properties") {
+        return { property: () => ({ value: {}, setValue() {} }) };
+      }
+      return new PropMock();
+    }
+    moveToEnd() {}
+  }
+  class CompMock {
+    constructor(name) { this.name = name; this.created = []; }
+    get numLayers() { return this.created.length; }
+    get layers() {
+      const self = this;
+      return {
+        addSolid(color, name) {
+          const layer = new LayerMock("solid:" + name);
+          self.created.push(layer);
+          return layer;
+        },
+        addText() {
+          const layer = new LayerMock("text");
+          self.created.push(layer);
+          return layer;
+        },
+      };
+    }
+  }
+
+  const ctx = loadModules([`${ENGINE}/assets.jsx`], {
+    Shape: class Shape {},
+    app: {
+      project: {
+        items: {
+          addComp: (name) => new CompMock(name),
+        },
+      },
+    },
+  });
+
+  const alt = ctx.AEV_Assets.getFresh("photo-alt", 64);
+  assert.equal(alt.name, "DE_asset_photo_alt_64");
+  // 暖色底 + 4 根竖条 + 圆 + 文字，和 photo 的层数/内容都不同
+  assert.ok(alt.numLayers >= 6, "photo-alt 应有底、竖条、圆和文字");
+
+  const plain = ctx.AEV_Assets.getFresh("photo", 64);
+  assert.equal(plain.name, "DE_asset_photo_64");
+  assert.notEqual(alt.name, plain.name);
 });
 
 test("photo 背景优先使用随包默认图，特殊素材仍保持专用类型", () => {
@@ -898,9 +993,14 @@ test("AE 面板设置页不再暴露预览维护模块", () => {
 });
 
 test("预设预览把自定义背景作为单张图片导入，不尝试图片序列", () => {
-  const src = read("cep/com.dreamengine.panel/engine/preset_preview.jsx");
+  const src = stripComments(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
   assert.match(src, /var importOptions = new ImportOptions\(file\)/);
   assert.match(src, /importOptions\.sequence\s*=\s*false/);
+  // GIF 自定义背景：先开时间重映射（按源素材原速建关键帧）再延长 outPoint，
+  // 顺序反了会把整段源素材拉伸到预览时长，变成慢放。
+  const loopAt = src.indexOf("AEV_Assets.loopAnimatedFootage(layer, imported)");
+  const outAt = src.indexOf("layer.outPoint = need;");
+  assert.ok(loopAt >= 0 && outAt > loopAt, "loopAnimatedFootage 必须先于 outPoint 延长");
 });
 
 test("上传效果背景会复制到 DreamEngine 管理目录", () => {
@@ -937,6 +1037,15 @@ test("上传效果背景会复制到 DreamEngine 管理目录", () => {
   assert.equal(report.status, "ok");
   assert.match(report.path, /DreamEngine\/backgrounds\/blue\.png$/);
   assert.deepEqual(copied, [report.path]);
+
+  // GIF 动图同样允许：复制保留原文件，AE 侧按 footage 导入后循环播放
+  const gif = new FileMock("C:/Users/test/Pictures/loop.gif");
+  gif.exists = true;
+  gif.copy = source.copy;
+  FileMock.openDialog = () => gif;
+  const gifReport = JSON.parse(ctx.AEV_PreviewGen.pickBackground());
+  assert.equal(gifReport.status, "ok");
+  assert.match(gifReport.path, /DreamEngine\/backgrounds\/loop\.gif$/);
 });
 
 test("效果预览背景选择会跨面板会话保存", () => {
@@ -963,14 +1072,17 @@ test("效果预览背景选择会跨面板会话保存", () => {
   );
 });
 
-test("两层输入场景会真的搭出两层：图案层 + 效果层", () => {
+test("两层输入场景会真的搭出两层：第二输入层 + 效果层", () => {
   const code = stripComments(read(`${ENGINE}/previewgen.jsx`));
-  // 顺序必须是「背景 → 图案 → 效果层」，AE 里后加的在上面，
-  // 于是效果层在第 1 层、图案层在第 2 层，图层选择器绑 2 才有意义。
+  // 顺序必须是「背景 → 第二输入 → 效果层」，AE 里后加的在上面，
+  // 于是效果层在第 1 层、第二输入层在第 2 层，图层选择器绑 2 才有意义。
   assert.match(code, /layout = AEV_Recipe\.layoutFor\(AEV_Recipe\.sceneFor\(matchName, category\)\)/);
   assert.match(code, /if \(layout\.needBg\) \{/);
   assert.match(code, /if \(layout\.needSource\) \{/);
-  assert.match(code, /cell\.layers\.add\(sceneOf\("pattern"\)\)/);
+  // 第二输入按 layout.sourceKind 选素材：置换/模糊用 pattern，转场用 photo-alt
+  assert.match(code, /var sourceKind = layout\.sourceKind \|\| "pattern";/);
+  assert.match(code, /cell\.layers\.add\(sceneOf\(sourceKind\)\)/);
+  assert.doesNotMatch(code, /cell\.layers\.add\(sceneOf\("pattern"\)\)/);
   assert.match(code, /AEV_Recipe\.bindLayers\(effectGroup, 2\)/);
   // 背景层必须是纯色：遮罩吃掉上层时露出的颜色要和上层明显不同
   assert.match(code, /cell\.layers\.add\(sceneOf\("solid"\)\)/);
