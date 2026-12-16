@@ -57,6 +57,30 @@ function loadPresetPreview(files) {
   return ctx.AEV_PresetPreview;
 }
 
+/* keyRange 只读 numProperties/property/numKeys/keyTime/matchName，可用纯对象模拟。 */
+function mockKeyProp(matchName, times, children) {
+  const props = children || [];
+  return {
+    matchName,
+    numKeys: (times || []).length,
+    keyTime(i) { return times[i - 1]; },
+    numProperties: props.length,
+    property(i) { return props[i - 1]; },
+  };
+}
+function mockLayer(props) {
+  return {
+    numProperties: props.length,
+    property(i) { return props[i - 1]; },
+  };
+}
+function mockComp(layers) {
+  return {
+    numLayers: layers.length,
+    layer(i) { return layers[i - 1]; },
+  };
+}
+
 test(".ffx 判定只看后缀", () => {
   const p = loadPresets();
   assert.equal(p.isPresetFile("夜视.ffx"), true);
@@ -588,6 +612,76 @@ test("路径分类同时认 Presets / User Presets / 预设库 presets 根目录
   assert.equal(pp.presetCategory("C:/Users/me/Documents/Adobe/After Effects 2026/User Presets/x.ffx"), "");
   assert.equal(pp.presetCategory("C:/Users/me/Documents/DreamEngine/presets/下载/x.ffx"), "下载");
   assert.equal(pp.presetCategory("D:/work/presets/旧库/presets/Shapes/x.ffx"), "Shapes");
+});
+
+test("预览时长统计排除背景动图的时间重映射关键帧", () => {
+  const pp = loadPresetPreview({});
+  // 预设真实动画：旋转 0~3s
+  const presetLayer = mockLayer([
+    mockKeyProp("ADBE Transform Group", [], [
+      mockKeyProp("ADBE Rotation", [0, 3]),
+    ]),
+  ]);
+  // GIF 背景层：loopAnimatedFootage 打开时间重映射，AE 自动在 0~0.5s 打两个锚点
+  const gifLayer = mockLayer([
+    mockKeyProp("ADBE Time Remapping", [0, 0.5]),
+  ]);
+  const range = pp.keyRange(mockComp([presetLayer, gifLayer]));
+
+  // 时间重映射的两个关键帧不能计入，也不该把 min/max 拉到 0~0.5
+  assert.equal(range.keys, 1);
+  assert.equal(range.min, 0);
+  assert.equal(range.max, 3);
+  assert.ok(range.keys > 0 && (range.max - range.min) > 1 / 24);
+  // renderJson 的 keyAnimated 分支用 range.max 当 keyEnd，应为预设的 3s
+  assert.equal(range.max, 3);
+});
+
+test("只有 GIF 背景时间重映射时不再被当成关键帧动画", () => {
+  const pp = loadPresetPreview({});
+  const range = pp.keyRange(mockComp([
+    mockLayer([mockKeyProp("ADBE Time Remapping", [0, 0.5])]),
+  ]));
+  assert.equal(range.keys, 0);
+  assert.equal(range.min, 1e9);
+  assert.equal(range.max, -1e9);
+  // 没有真实关键帧 → keyAnimated=false，表达式预设回到 3s 默认时长
+  assert.equal(range.keys > 0 && (range.max - range.min) > 1 / 24, false);
+});
+
+test("文字/转场舞台的普通关键帧仍参与预览时长统计", () => {
+  const pp = loadPresetPreview({});
+  const textRange = pp.keyRange(mockComp([
+    mockLayer([
+      mockKeyProp("ADBE Text Properties", [], [
+        mockKeyProp("ADBE Text Animators", [], [
+          mockKeyProp("ADBE Text Animator", [], [
+            mockKeyProp("ADBE Text Opacity", [0, 2.5]),
+          ]),
+        ]),
+      ]),
+    ]),
+  ]));
+  assert.equal(textRange.keys, 1);
+  assert.equal(textRange.min, 0);
+  assert.equal(textRange.max, 2.5);
+
+  const transitionRange = pp.keyRange(mockComp([
+    mockLayer([mockKeyProp("ADBE Transform Group", [], [mockKeyProp("ADBE Opacity", [0, 1])])]),
+    mockLayer([mockKeyProp("ADBE Transform Group", [], [mockKeyProp("ADBE Position", [0, 1])])]),
+  ]));
+  assert.equal(transitionRange.keys, 2);
+  assert.equal(transitionRange.min, 0);
+  assert.equal(transitionRange.max, 1);
+});
+
+test("预设应用判定 snapshot 仍统计整棵树关键帧（含时间重映射）", () => {
+  const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
+  // grew() 依赖 allKeys 判断预设是否落上，这条路径不能跳过时间重映射
+  assert.match(src, /walkKeys\(layer, 0, keys\);/);
+  // 预览时长路径才跳过时间重映射
+  assert.match(src, /walkKeys\(layer, 0, out, true\);/);
+  assert.match(src, /p\.matchName \|\| ""\) === "ADBE Time Remapping"/);
 });
 
 test("文字预设只搭纯色底，文字舞台失败时回退视觉目标", () => {

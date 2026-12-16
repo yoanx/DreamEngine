@@ -483,7 +483,13 @@ var AEV_PresetPreview = (function () {
         try { return value instanceof ShapeLayer; } catch (e) { return false; }
     }
 
-    function walkKeys(group, depth, out) {
+    /**
+     * @param skipTimeRemap 可选。为 true 时忽略 ADBE Time Remapping 的关键帧。
+     *   背景动图被 loopAnimatedFootage 打开时间重映射后，AE 会在素材 in/out
+     *   自动生成 0~源时长 的关键帧；它们不是预设动画，不能参与预览时长统计。
+     *   snapshot() 的「预设是否应用成功」判定仍要统计整棵树（传 false/省略）。
+     */
+    function walkKeys(group, depth, out, skipTimeRemap) {
         // 真实 Shape Layer 的矢量属性树在部分 AE 版本上会返回 Error 对象，
         // 读取 numKeys 会直接打断脚本；形状类按固定短动画渲染，跳过这棵树。
         if (isShapeLayer(group)) return;
@@ -496,8 +502,14 @@ var AEV_PresetPreview = (function () {
             if (!p) continue;
             out.count++;
             if (out.count > MAX_PROPS) return;
+            var isRemap = false;
+            if (skipTimeRemap) {
+                try { isRemap = String(p.matchName || "") === "ADBE Time Remapping"; } catch (eRemap) {}
+            }
             var keys = 0;
-            try { keys = p.numKeys; } catch (e3) { keys = 0; }
+            if (!isRemap) {
+                try { keys = p.numKeys; } catch (e3) { keys = 0; }
+            }
             if (keys > 0) {
                 try {
                     var t1 = Number(p.keyTime(1));
@@ -511,14 +523,16 @@ var AEV_PresetPreview = (function () {
             }
             var sub = 0;
             try { sub = p.numProperties; } catch (e5) { sub = 0; }
-            if (sub > 0) walkKeys(p, depth + 1, out);
+            if (sub > 0) walkKeys(p, depth + 1, out, skipTimeRemap);
         }
     }
 
     function keyRange(comp) {
         var out = { min: 1e9, max: -1e9, keys: 0, count: 0 };
         walkLayerTree(comp, function (layer) {
-            walkKeys(layer, 0, out);
+            // 背景动图的时间重映射关键帧只是 loopOut 的锚点，不是预设动画；
+            // 排除后 GIF 背景才不会把表达式/关键帧预设的时长截成源素材长度。
+            walkKeys(layer, 0, out, true);
         });
         return out;
     }
@@ -1258,6 +1272,7 @@ var AEV_PresetPreview = (function () {
         /* 纯函数/只读识别逻辑，供离线工具与回归测试复用 */
         presetCategory: presetCategory,
         presetStageKind: presetStageKind,
-        presetInfo: presetInfo
+        presetInfo: presetInfo,
+        keyRange: keyRange
     };
 })();
