@@ -958,11 +958,12 @@ test("AE 2021 CEP 网格提供无 min() 的卡片尺寸回退", () => {
   );
 });
 
-test("AE 2021 CEP 滑块直接写入像素列宽", () => {
+test("AE 2021 CEP 按每行卡片数设置等分列", () => {
   const lib = codeOf(read("cep/com.dreamengine.panel/js/library.js"));
+  // 旧交互是像素列宽 repeat(auto-fill, Npx)；现在是每行卡片数等分列 repeat(N, minmax(0, 1fr))
   assert.match(
     lib,
-    /grid\.style\.gridTemplateColumns = "repeat\(auto-fill, " \+ value \+ "px\)"/,
+    /grid\.style\.gridTemplateColumns = "repeat\(" \+ columns \+ ", minmax\(0, 1fr\)\)"/,
   );
 });
 
