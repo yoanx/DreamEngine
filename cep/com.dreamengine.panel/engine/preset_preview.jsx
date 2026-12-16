@@ -14,7 +14,10 @@
 //     改由 tools/run_plugin_preset_preview.jsx 在专用 AE 实例里逐条隔离渲染；
 //     传 options.allowPlugins=true 即放行
 //   · 文本 / 变换 / 蒙版类预设不产生效果，靠 Text Animator 或属性关键帧表达；
-//     落在非文本层上 AE 会静默无效。先按 .ffx 内容识别纯文本预设直接落文本层；
+//     落在非文本层上 AE 会静默无效。先按 .ffx 内容识别文字预设直接落文本层
+//     （只要含 ADBE Text Properties / Text Animators 就算，带效果也算；
+//      旧逻辑要求「没有 Effect Parade」才认，导致带效果的文字预设落到照片层，
+//      文字动画被静默丢弃、只剩同一张默认图）；
 //     其余情况应用前后没变化时再换文本层、退回「文字」素材重试一次
 //     （2025 实测：Text 分类 300 条全被误判失败，360 度循环还会因蒙版误判成静态）
 //   · 索引写独立的 data/preset_manifest.json，不碰 L1 的 manifest.json
@@ -398,19 +401,30 @@ var AEV_PresetPreview = (function () {
      * 从 .ffx（RIFX 二进制）判断预设类型。
      *
      * 只读 ASCII 片段、不解析 RIFX 结构；读不到文件时按「未知」处理，走旧的试探逻辑。
-     * textOnly = 有文本属性、没有效果参数组：这类预设不产生效果，落在合成层上
-     * 只会在蒙版上留下半套结果（实机：360 度循环 masks+1、keys 不变）。
+     *
+     * 文字属性（ADBE Text Properties / ADBE Text Animators）只会落在文本层上，
+     * 所以只要 .ffx 里出现文字属性就按文字预设处理 —— 即使它同时带效果
+     * （发光、模糊、插件效果等）。旧逻辑要求「有文字属性且没有 Effect Parade」
+     * 才算文字预设，带效果的文字预设于是被当成视觉预设落到默认图片上：
+     * 效果加上了、文字动画被 AE 静默丢弃，预览就只剩同一张默认图。
+     * textOnly 仍保留原义（纯文字、无效果），只用来决定要不要搭文字素材背景。
      */
     function presetCategory(presetPath) {
         var text = String(presetPath || "").replace(/\\/g, "/");
         var parts = text.split("/");
+        var found = -1;
+        // AE 安装目录是 .../Support Files/Presets/<分类>/...，用户预设是
+        // .../User Presets/<分类>/...，DreamEngine 预设库是 .../presets/<分类>/...。
+        // 取最后一个命中段，避免备份/上层目录里同名的 presets 干扰。
         for (var i = 1; i < parts.length - 1; i++) {
-            if (String(parts[i]).toLowerCase() === "presets") return String(parts[i + 1]);
+            var lower = String(parts[i]).toLowerCase();
+            if (lower === "presets" || lower === "user presets") found = i;
         }
-        return "";
+        if (found < 0 || found + 1 >= parts.length - 1) return "";
+        return String(parts[found + 1]);
     }
 
-    function presetStageKind(category, textOnly, presetPath) {
+    function presetStageKind(category, textOnly, presetPath, hasText) {
         var name = String(category || "");
         var lower = name.toLowerCase();
         var parts = String(presetPath || "").replace(/\\/g, "/").split("/");
@@ -419,7 +433,9 @@ var AEV_PresetPreview = (function () {
         if (dot > 0) presetName = presetName.substring(0, dot);
         // 这个内置预设只在文字层上能得到有效画面。
         if (presetName === "浮雕状多次曝光") return "text";
-        if (textOnly || lower === "text") return "text";
+        // hasText 来自 .ffx 内容，和文件夹名无关：放在 User Presets、
+        // 任意中文分类或下载来的文字预设包里都能认出来。
+        if (textOnly || hasText || lower === "text" || lower === "文字" || lower === "文本") return "text";
         if (lower === "shapes") return "shape";
         if (lower.indexOf("transitions - ") === 0) return "transition";
         if (lower === "image - creative" || lower === "image - special effects" || lower === "image - utilities") return "creative";
@@ -429,7 +445,14 @@ var AEV_PresetPreview = (function () {
 
     function presetInfo(presetPath) {
         var category = presetCategory(presetPath);
-        var info = { textOnly: false, known: false, category: category, stageKind: presetStageKind(category, false, presetPath) };
+        var info = {
+            textOnly: false,
+            hasText: false,
+            hasEffects: false,
+            known: false,
+            category: category,
+            stageKind: presetStageKind(category, false, presetPath, false)
+        };
         try {
             var file = new File(String(presetPath || ""));
             file.encoding = "BINARY";
@@ -438,10 +461,14 @@ var AEV_PresetPreview = (function () {
             file.close();
             if (!data) return info;
             info.known = true;
-            var hasText = data.indexOf("ADBE Text Properties") >= 0;
+            // 文字动画器一定挂在 Text Properties 下；两个都查，避免个别版本只写动画器。
+            var hasText = data.indexOf("ADBE Text Properties") >= 0 ||
+                data.indexOf("ADBE Text Animators") >= 0;
             var hasEffects = data.indexOf("ADBE Effect Parade") >= 0;
+            info.hasText = hasText;
+            info.hasEffects = hasEffects;
             info.textOnly = hasText && !hasEffects;
-            info.stageKind = presetStageKind(info.category, info.textOnly, presetPath);
+            info.stageKind = presetStageKind(info.category, info.textOnly, presetPath, hasText);
         } catch (e) {}
         return info;
     }
@@ -875,7 +902,10 @@ var AEV_PresetPreview = (function () {
             var stageKind = preset.stageKind || "visual";
             var backgroundInfo = null;
             var effectiveBackground = background;
-            if (stageKind === "text") background = "text";
+            if (stageKind === "text") {
+                background = "text";
+                effectiveBackground = "text";
+            }
             if (stageKind === "audio") {
                 backgroundInfo = { layer: addWaveformStage(comp, size), targets: [] };
                 effectiveBackground = "audio";
@@ -891,7 +921,12 @@ var AEV_PresetPreview = (function () {
             } else {
                 // 非文本视觉预设默认使用高细节图片，不让用户残留的“文字”背景把效果挡掉。
                 if (stageKind === "visual" && background === "text") background = "photo";
-                backgroundInfo = addBackground(comp, background, size, trash, extensionPath, preset.textOnly);
+                // 文字预设由 applyOnTextStage 自己搭 1920x1080 文字舞台并写示例文字；
+                // 背景只需要纯色底，不能再叠一份文字素材（否则预览里出现两套文字）。
+                backgroundInfo = addBackground(
+                    comp, background, size, trash, extensionPath,
+                    stageKind === "text" ? true : preset.textOnly
+                );
             }
             var bgLayer = backgroundInfo && backgroundInfo.layer;
             if (!bgLayer) return result("error", [["reason", "bad_background"]]);
@@ -970,7 +1005,25 @@ var AEV_PresetPreview = (function () {
                 } catch (eNested) {}
                 return true;
             }
-            // 纯文本预设不产生效果，而且落在合成层上只会在蒙版上留半套结果
+
+            /**
+             * 文字舞台兜底：.ffx 里带文字属性但实际落不到文本层（老版本 AE 缺属性、
+             * 预设里文字属性只是附带）时，换回默认图片背景按普通视觉预设再试一次，
+             * 避免直接判 no_effect。成功时输出的是「图片 + 效果」，不是文字动画。
+             */
+            function tryApplyOnVisualFallback() {
+                // 文字舞台的纯色底是不透明的，而 addBackground 会把图片移到最底层；
+                // 不先移除纯色底，图片和效果都会被挡住，预览又变成同一张纯色图。
+                if (bgLayer) {
+                    try { bgLayer.remove(); } catch (eBg) {}
+                }
+                var visual = addBackground(comp, "photo", size, trash, extensionPath, false);
+                if (!visual || !visual.layer) return false;
+                var ok = tryApply(visual.targets, "textFallback:photo");
+                if (ok) effectiveBackground = "photo";
+                return ok;
+            }
+            // 文字预设不产生效果时也可能只改文字属性，落在合成层上只会在蒙版上留半套结果
             //（实机：360 度循环落到合成层后 masks+1、keys 不变，被误判成「已应用」，
             //  最后只出一张静态图）。按 ffx 内容先把它直接落到文本层。
 
@@ -987,6 +1040,7 @@ var AEV_PresetPreview = (function () {
                 }
             } else if (stageKind === "text" || preset.textOnly) {
                 applied = applyOnTextStage() === true;
+                if (!applied) applied = tryApplyOnVisualFallback();
             } else {
                 applied = tryApply(backgroundInfo.targets, "targets:" + effectiveBackground);
                 if (!applied && backgroundInfo.fallbackTargets && backgroundInfo.fallbackTargets.length) {
@@ -1165,6 +1219,10 @@ var AEV_PresetPreview = (function () {
         renderJson: renderJson,
         BUILTIN_BACKGROUNDS: BUILTIN_BACKGROUNDS,
         DEFAULT_FPS: DEFAULT_FPS,
-        frameLimit: frameLimit
+        frameLimit: frameLimit,
+        /* 纯函数/只读识别逻辑，供离线工具与回归测试复用 */
+        presetCategory: presetCategory,
+        presetStageKind: presetStageKind,
+        presetInfo: presetInfo
     };
 })();
