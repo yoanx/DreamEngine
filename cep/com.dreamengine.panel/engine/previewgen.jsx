@@ -108,6 +108,22 @@ var AEV_PreviewGen = (function () {
         return null;
     }
 
+    /**
+     * 随包模板用的 `_HIDDEN Legacy PNG Sequence` 自带 Post-Render Action=Import：
+     * AE 渲完会把刚写出的 PNG 序列重新导入工程。每渲一条就多一份素材，
+     * 插件批量预览几百条后工程越滚越大；重新导入还要创建 PNGIO，
+     * 部分 AE 版本/色彩配置下会弹「AEGP Plugin PNGIO Support: unable to create PNGIO」。
+     * 预览只需要 PNG 落盘，显式把后处理动作关掉（setSettings 只改传入的字段）。
+     */
+    function disablePostRenderImport(outputModule) {
+        if (!outputModule || !outputModule.getSettings || !outputModule.setSettings) return;
+        try {
+            var settings = outputModule.getSettings();
+            if (settings && String(settings["Post-Render Action"] || "") === "None") return;
+            outputModule.setSettings({ "Post-Render Action": "None" });
+        } catch (eSet) {}
+    }
+
     /** 标准素材场景：深色底 + 青色块 + 暖色块 + 文字，能同时体现模糊、发光、变形、调色。
      *  注意：addSolid 的 width/height 必须是整数，AE 2021 会以
      *  "151.04 不是整数" 直接抛错，所以比例尺寸一律 Math.round。
@@ -711,6 +727,9 @@ var AEV_PreviewGen = (function () {
                     throw new Error("no_png_template");
                 }
             }
+            // 模板（尤其 _HIDDEN Legacy PNG Sequence）默认会 Import 渲出的 PNG 序列，
+            // 必须关掉：否则每渲一条都往工程里塞素材，还会触发 PNGIO 报错。
+            disablePostRenderImport(outputModule);
             // 模板队列可能处于 DONE；必须先 requeue，DONE 状态禁止改 file。
             queueItem.render = true;
 
@@ -735,6 +754,11 @@ var AEV_PreviewGen = (function () {
             queueItem.timeSpanStart = requestedStart;
             queueItem.timeSpanDuration = durationSeconds;
 
+            // 模板队列项在专用渲染实例里是 render=false（只用来继承输出设置）。
+            // duplicate 出来的项若只写 render=true，AE 2021 不会真正入队（实测 0 帧），
+            // 必须像 preset_preview 一样先 false 再 true 触发 requeue。
+            queueItem.render = false;
+            queueItem.render = true;
             app.project.renderQueue.render();
 
             var files = [];

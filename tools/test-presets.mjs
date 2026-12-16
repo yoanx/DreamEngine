@@ -828,6 +828,12 @@ test("插件预设复用随包 AEP 的 PNG 渲染队列，不依赖系统输出�
   assert.match(src, /opts\.targetComp/);
   assert.match(src, /opts\.targetQueueItem/);
   assert.match(src, /opts\.targetQueueItem\.duplicate\(\)/);
+  // 随包模板的 _HIDDEN Legacy PNG Sequence 自带 Post-Render Action=Import：
+  // 渲完会把 PNG 序列重新导入工程（工程膨胀 + PNGIO 报错），必须显式关掉。
+  assert.match(src, /function disablePostRenderImport\(/);
+  assert.match(src, /"Post-Render Action": "None"/);
+  assert.match(src, /disablePostRenderImport\(outputModule\)/);
+  assert.match(src, /disablePostRenderImport\(retryOutputModule\)/);
   assert.match(src, /queueItem\.render = true/);
   assert.ok(
     src.indexOf("queueItem.render = true") < src.indexOf("outputModule.file ="),
