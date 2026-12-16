@@ -20,3 +20,15 @@ test("预设卡片单击切换选中，右键选中项提供批量操作", () =>
   assert.match(app, /if \(isPresetFavorite\(item\.path\) === favorite\) continue;/);
   assert.match(app, /state\.presetSelection\.clear\(\);[\s\S]*setPresetSelected\(item, true\)/);
 });
+
+test("预设网格支持拖动框选且不接管卡片和交互控件", () => {
+  assert.match(app, /function rectsIntersect/);
+  assert.match(app, /function normalizedMarqueeRect/);
+  assert.match(app, /function bindPresetMarquee/);
+  assert.match(app, /target\.closest\("\.card, button, input, label, a"\)/);
+  assert.match(app, /event\.ctrlKey \|\| event\.shiftKey/);
+  assert.match(app, /grid\.setPointerCapture/);
+  assert.match(app, /grid\.querySelectorAll\("\.card"\)/);
+  assert.match(app, /updatePresetSelectionUI\(\)/);
+  assert.match(app, /Escape.*state\.presetMarquee.*cancelPresetMarquee/);
+});

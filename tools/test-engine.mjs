@@ -1303,19 +1303,22 @@ test("未分类的效果被排除（用户要求不要）", () => {
 });
 
 
-test("面板提供分视图尺寸滑块，并写进当前视图 CSS 变量", () => {
+test("面板提供分视图的每行卡片数 +/- 按钮，并写进当前视图 CSS 变量", () => {
   const library = read("cep/com.dreamengine.panel/js/library.js");
-  assert.match(library, /byId\("thumbSize"\)\.addEventListener/);
+  assert.match(library, /byId\("thumbSizeUp"\)\.addEventListener/);
+  assert.match(library, /byId\("thumbSizeDown"\)\.addEventListener/);
+  assert.match(library, /changeThumbColumns/);
   assert.match(library, /--view-size/);
-  assert.match(library, /effects:\s*132/);
-  assert.match(library, /presets:\s*180/);
-  assert.match(library, /materials:\s*132/);
+  assert.match(library, /thumbColumns:\s*\{ effects: 0, presets: 0, materials: 0 \}/);
   assert.match(library, /view === "curve"/);
   const html = read("cep/com.dreamengine.panel/index.html");
-  assert.match(html, /id="thumbSize"/);
-  assert.match(html, /type="range"/);
+  assert.match(html, /id="sizeSliderWrap"/);
+  assert.match(html, /id="thumbSizeUp"/);
+  assert.match(html, /id="thumbSizeDown"/);
+  assert.match(html, /id="thumbSizeValue"/);
+  assert.doesNotMatch(html, /type="range"/);
   const css = read("cep/com.dreamengine.panel/css/style.css");
-  // 网格列宽跟随滑块
+  // 网格列数由 JS 写入；--view-size 是反推出的实际卡片宽度
   assert.match(css, /--view-size/);
   assert.match(css, /\.preset-grid\s*\{[^}]*var\(--view-size/s);
   assert.match(css, /\.materials-grid/);
@@ -1323,18 +1326,23 @@ test("面板提供分视图尺寸滑块，并写进当前视图 CSS 变量", () 
   assert.match(css, /body \{[^}]*height: 100vh[^}]*overflow: hidden/s);
 });
 
-test("网格列宽是固定值，不被 1fr 拉伸（否则滑块形同虚设）", () => {
+test("网格回退列宽用固定值，JS 再按每行卡片数覆盖为等分列", () => {
   const css = read("cep/com.dreamengine.panel/css/style.css");
+  const library = read("cep/com.dreamengine.panel/js/library.js");
   const gridBlock = css.match(/\.grid \{[^}]*\}/s);
   assert.ok(gridBlock, "找不到 .grid 规则");
-  // minmax 的第二个值不能是 1fr —— 1fr 会把列拉满剩余宽度
+  // JS 执行前的回退仍用固定宽度，避免空网格按内容塌缩
   assert.doesNotMatch(
     gridBlock[0],
     /minmax\([^)]*,\s*1fr\)/,
-    "列宽不能用 1fr：面板变宽时卡片会被拉伸，滑块设定的尺寸就失效了",
+    "回退列宽不能用 1fr：JS 执行前会让空网格失去尺寸",
   );
-  // 必须用固定宽度值
   assert.match(gridBlock[0], /var\(--view-size/);
+  // 运行后由每行卡片数 N 等分可用宽度，卡片铺满面板
+  assert.match(
+    library,
+    /grid\.style\.gridTemplateColumns = "repeat\(" \+ columns \+ ", minmax\(0, 1fr\)\)"/,
+  );
 });
 
 test("侧栏不被拉成与右栏等高（滚动条不该贯穿整个面板）", () => {
@@ -1367,32 +1375,40 @@ test("侧栏宽度随面板收缩，窄面板下主区不被挤没", () => {
   assert.match(mainBlock, /min-width: \d+px/);
 });
 
-test("效果/预设滑块上限 360px，窄面板下收敛实际尺寸并同步回滑块", () => {
+test("每行卡片数按面板宽度限制列数、按视图持久化并保持文字自适应", () => {
   const library = read("cep/com.dreamengine.panel/js/library.js");
-  const html = read("cep/com.dreamengine.panel/index.html");
+  const prefs = read("cep/com.dreamengine.panel/js/prefs.js");
   const css = read("cep/com.dreamengine.panel/css/style.css");
-  // 范围固定：HTML 与 JS 都不能出现别的上下限
-  assert.match(html, /id="thumbSize" type="range" min="48" max="360" step="2"/);
-  assert.match(library, /var THUMB_MIN = 48;/);
+  // 列数上下限：最小卡片宽 56px；单卡不过宽（效果/预设 360px，素材 180px）
+  assert.match(library, /var THUMB_MIN_CARD = 56;/);
   assert.match(library, /var THUMB_MAX = 360;/);
-  assert.match(library, /var THUMB_STEP = 2;/);
-  // 必须按可用宽度收敛，且滑块自身的 min/max 恒定（不随窗口比例改变）
-  assert.match(library, /availableThumbWidth/);
-  assert.match(library, /Math\.min\(thumbPreferred\[view\], limit\)/);
-  assert.match(library, /slider\.min = String\(THUMB_MIN\)/);
-  assert.match(library, /slider\.max = String\(maxThumb\)/);
+  assert.match(library, /var MATERIAL_THUMB_MAX = 180;/);
+  assert.match(library, /var THUMB_GRID_GAP = 8;/);
+  assert.match(library, /function availableThumbWidth/);
+  assert.match(library, /function thumbColumnBounds/);
+  assert.match(library, /Math\.max\(bounds\.min, Math\.min\(bounds\.max, preferred\)\)/);
+  // 按钮改动写入偏好列数并持久化；旧 thumbSizes 只作迁移，不删除
+  assert.match(library, /function changeThumbColumns/);
+  assert.match(library, /AEV_Prefs\.setThumbColumns\(view, next\)/);
+  assert.match(library, /AEV_Prefs\.thumbSize\(view\)/);
+  assert.match(prefs, /function thumbColumns\(kind\)/);
+  assert.match(prefs, /function setThumbColumns\(kind, columns\)/);
+  assert.match(prefs, /value >= 1 && value <= 24/);
+  assert.match(prefs, /doc\.thumbColumns\[kind\] = Math\.round\(value\)/);
+  assert.match(prefs, /doc\.thumbSizes\[kind\]/);
+  // 实际卡片宽度继续驱动字号、内边距与 compact
   assert.match(library, /--card-font-main/);
   assert.match(library, /--card-font-meta/);
   assert.match(library, /--card-text-pad/);
+  assert.match(library, /classList\.toggle\("compact"/);
   assert.match(css, /font-size:\s*var\(--card-font-main\)/);
   assert.match(css, /font-size:\s*var\(--card-font-meta\)/);
-  // 收敛后写回实际值，避免「标 180、实际 150」的错位
-  assert.match(library, /slider\.value = String\(value\)/);
-  // 面板尺寸变化时要重新收敛
-  assert.match(library, /addEventListener\("resize"/);
-  // 下限 48px 时文字区要收紧
-  assert.match(library, /classList\.toggle\("compact"/);
   assert.match(css, /\.grid\.compact \.card-name/);
+  // 输出当前列数，到达上下限时禁用对应按钮；面板尺寸变化时重算
+  assert.match(library, /output\.textContent = String\(columns\)/);
+  assert.match(library, /down\.disabled = columns <= bounds\.min/);
+  assert.match(library, /up\.disabled = columns >= bounds\.max/);
+  assert.match(library, /addEventListener\("resize"/);
 });
 
 test("预设角标在窄卡片里保持单行并省略，不竖排撑高", () => {

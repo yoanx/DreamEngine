@@ -35,6 +35,10 @@
     <span class="tab-label">预览渲染</span>
     <span class="tab-dot" id="tabRenderDot" hidden></span>
   </button>
+  <button class="tab rail-docs" data-view="docs" title="使用文档" aria-label="使用文档">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v18H6.5A1.5 1.5 0 0 1 5 19.5v-15Z"/><path d="M8.5 3v18M12 8h4M12 12h4"/></svg>
+    <span class="tab-label">使用文档</span>
+  </button>
   <button class="tab rail-settings" data-view="settings" title="设置" aria-label="设置">
     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1l2-1.5-2-3.4-2.3 1a7 7 0 0 0-1.7-1L14.5 3h-5l-.4 2.1a7 7 0 0 0-1.7 1l-2.3-1-2 3.4L5.1 11a7 7 0 0 0 0 2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 1.7 1l.4 2.1h5l.4-2.1a7 7 0 0 0 1.7-1l2.3 1 2-3.4-2-1.5a7 7 0 0 0 .1-1Z"/></svg>
     <span class="tab-label">设置</span>
@@ -371,7 +375,6 @@
                   <span class="spacer"></span>
                   <span class="flow-tune-source" id="flowTuneSource"></span>
                   <button class="btn ghost" id="flowTuneRefetch" type="button" hidden>重新获取</button>
-                  <button class="btn ghost" id="flowTuneMore" type="button" hidden>⋯</button>
                 </div>
                 <div class="flow-tune-toolbar">
                   <input class="input" id="flowTuneParamSearch" type="search" placeholder="搜索参数…">
@@ -487,6 +490,13 @@
           <option value="light">浅色</option>
         </select>
       </div>
+      <div class="kv">
+        <span>卡片呈现方式</span>
+        <select class="input" id="setCardStyle" aria-label="卡片呈现方式">
+          <option value="below">卡片下方显示</option>
+          <option value="overlay">卡片内显示</option>
+        </select>
+      </div>
     </div>
 
     <div class="panel">
@@ -501,11 +511,20 @@
     </div>
 
     <div class="panel">
+      <div class="panel-title">预设库位置</div>
+      <div class="kv"><span>根目录</span><code id="setPresets">—</code></div>
+      <div class="kv"><span>占用空间</span><code id="setPresetSize">—</code></div>
+      <div class="panel-row actions">
+        <button class="btn ghost" id="btnChoosePresetRoot">选择目录</button>
+        <button class="btn ghost" id="btnResetPresetRoot">恢复默认</button>
+        <button class="btn ghost" id="btnOpenPresets">打开目录</button>
+      </div>
+    </div>
+
+    <div class="panel">
       <div class="panel-title">目录</div>
-      <div class="kv"><span>预设库</span><code id="setPresets">—</code></div>
       <div class="kv"><span>面板扩展</span><code id="setExtVersion">—</code></div>
       <div class="panel-row actions">
-        <button class="btn ghost" id="btnOpenPresets">打开预设库</button>
         <button class="btn ghost" id="btnOpenBg">打开背景图</button>
         <button class="btn ghost" id="btnOpenProbe">打开日志目录</button>
         <button class="btn ghost" id="btnOpenExt">打开扩展目录</button>
@@ -516,6 +535,148 @@
       <div class="panel-title">自动化</div>
       <label class="check"><input type="checkbox" id="setAeGuard"> 自动处理 AE 崩溃修复提示</label>
     </div>
+  </section>
+
+  <!-- ========== 使用文档 ========== -->
+  <section class="view" id="viewDocs" hidden data-i18n-ignore>
+    <article class="docs">
+      <p class="docs-lead">
+        DreamEngine 由 DreamEngine Hub（独立管理程序）和 After Effects CEP 面板组成。
+        建议按「配置 → 渲染 → Hub 使用 → AE 面板使用」的顺序上手。
+      </p>
+
+      <section class="docs-section">
+        <h2><span class="docs-step">1</span>配置</h2>
+        <p>首次使用先完成安装和基础设置，后面的预览渲染与面板功能都依赖这里的配置。</p>
+
+        <h3>安装</h3>
+        <ol>
+          <li>在 After Effects 中保存工程并退出。</li>
+          <li>运行 <code>DreamEngine-Hub-Setup-*.exe</code>，选择安装目录并完成安装。</li>
+          <li>启动 After Effects，打开「窗口 → 扩展 → DreamEngine」即可看到面板。</li>
+        </ol>
+        <p class="docs-tip">安装器未签名，Windows SmartScreen 可能提示“未知发布者”。升级会保留用户预设、分类、收藏和已生成的预览。</p>
+
+        <h3>Hub 设置</h3>
+        <ul>
+          <li><b>After Effects</b>：Hub 会自动检测 AE；装在自定义目录时，点「选择 AfterFX.exe」手动指定。</li>
+          <li><b>脚本写入/网络权限</b>：在 AE 中打开「编辑 → 首选项 → 脚本与表达式」，勾选「允许脚本写入文件和访问网络」。</li>
+          <li><b>同步 AE 预设 / 同步 AE 分类</b>：建立 AE 安装预设和插件效果的索引，只扫描、不复制文件。</li>
+          <li><b>预览产物</b>：默认位于扩展数据目录，可在「设置 → 预览产物」切换统一根目录，效果和预设共用。</li>
+          <li><b>预设库位置</b>：可把用户预设库放到其他磁盘，切换时自动迁移现有预设。</li>
+          <li><b>外观</b>：界面语言（中文 / English）、主题（深色 / 浅色）和卡片呈现方式保存在 <code>ui_prefs.json</code>，Hub 与面板共用。</li>
+        </ul>
+        <p class="docs-tip">修改面板语言后，需要重新打开 AE 面板才会生效。</p>
+      </section>
+
+      <section class="docs-section">
+        <h2><span class="docs-step">2</span>渲染</h2>
+        <p>预览图由 Hub 在独立的 AE 实例中离线渲染，不会影响正在编辑的工程。开始前请保存并关闭所有 AE 实例。</p>
+
+        <h3>渲染流程</h3>
+        <ol>
+          <li>进入「预览渲染」，第 1 步选择目标类型：预设或效果。</li>
+          <li>第 2 步勾选要渲染的条目，可按名称搜索、按分类或来源筛选，也可以全选当前筛选结果。</li>
+          <li>第 3 步确认配置：渲染 AE 版本、预览背景、预设帧率、预览分辨率（360 × 360 / 720 × 720）、帧序列格式（PNG 序列 / WebP 动画文件）、每批条数与重启上限。</li>
+          <li>点「开始渲染」，第 4 步查看实时进度和日志；可以随时停止，已完成的条目会保留。</li>
+          <li>第 5 步查看统计结果，可只重试失败项，或返回资源库。</li>
+        </ol>
+
+        <h3>常用选项</h3>
+        <ul>
+          <li><b>强制重渲</b>：忽略已生成的预览和失败黑名单，重新渲染所选条目。</li>
+          <li><b>自动处理 AE 崩溃修复提示</b>：渲染实例弹出崩溃恢复对话框时自动处理，让任务继续。</li>
+          <li><b>插件效果</b>：先在效果目标里扫描插件目录，再按插件、分类或名称勾选要渲染的效果。</li>
+          <li><b>WebP 动画文件</b>：渲染完成后把帧序列合并成单文件动画，在库中悬停即可播放。</li>
+        </ul>
+        <p class="docs-tip">
+          渲染期间不要手动操作后台的 AE 窗口，可以切到其他页签，任务会继续。
+          失败原因可在「设置 → 目录 → 打开日志目录」的日志中查看。
+        </p>
+      </section>
+
+      <section class="docs-section">
+        <h2><span class="docs-step">3</span>HUB 使用</h2>
+        <p>Hub 是不依赖 AE 主进程的管理程序，负责预设管理、效果库、离线预览渲染和设置。</p>
+
+        <h3>预设库</h3>
+        <ul>
+          <li>点「添加预设」选择文件，或把 <code>.ffx</code> 文件拖进窗口导入；导入后 AE 里打开的面板会自动刷新。</li>
+          <li>用户预设按真实文件夹分层展示，文件夹就是分类；左侧分类栏可新建、重命名、删除，也可拖动调整宽度。</li>
+          <li>勾选卡片可多选，配合「全选」「清空」批量渲染、收藏、移动分类或删除。</li>
+          <li>在空白处拖动可以框选；按住 Ctrl 或 Shift 拖动会在原有选择上追加；框选中途按 Esc 会取消并恢复拖动前的选择。</li>
+          <li>右键卡片打开菜单：重命名、收藏、取消渲染、单独渲染、删除、移动到分类；长按卡片也可以删除库内预设。</li>
+          <li>动态预览悬停播放；右上角橙色圆点表示这条是静态预览。</li>
+          <li>「取消渲染」会删除该预设的索引与帧文件，使其回到待渲染状态，并重新参与下一次批量渲染。</li>
+        </ul>
+
+        <h3>效果库</h3>
+        <ul>
+          <li>内置效果和第三方插件效果统一列出：已生成预览的悬停播放，未生成的显示「待渲染」。</li>
+          <li>左侧按 AE 来源分组（AE 内置、BCC、Sapphire、Red Giant 等），每组可展开或折叠。</li>
+          <li>「同步 AE 分类」会重新扫描插件效果目录，只扫描、不渲染，刷新后自动回到效果库。</li>
+          <li>可通过「导入预览包 / 导出预览包」与他人分享效果预览资源。</li>
+        </ul>
+
+        <h3>外部 AE 预设</h3>
+        <ul>
+          <li>Hub 会索引当前所选 AE 的安装 Presets 和 User Presets，只建索引、不复制文件。</li>
+          <li>外部预设可以预览、收藏、勾选渲染和单独渲染，但不能从 DreamEngine 预设库删除或移动到用户分类。</li>
+        </ul>
+
+        <h3>预设包</h3>
+        <ul>
+          <li>「导出预设包」会打包所选预设及其预览，并保留预设所在的分类文件夹结构。</li>
+          <li>「导入预设包」遇到同名预设会自动加序号，不会覆盖现有文件。</li>
+        </ul>
+
+        <h3>卡片呈现方式</h3>
+        <p>在「设置 → 外观 → 卡片呈现方式」中切换，预设卡片和效果卡片同时生效：</p>
+        <ul>
+          <li><b>卡片下方显示</b>：缩略图在上，名称和分类在下方（默认）。</li>
+          <li><b>卡片内显示</b>：名称和分类叠在缩略图底部，左侧名称、右侧分类，只保留一行关键信息。</li>
+        </ul>
+      </section>
+
+      <section class="docs-section">
+        <h2><span class="docs-step">4</span>AE 面板使用</h2>
+        <p>在 AE 中通过「窗口 → 扩展 → DreamEngine」打开面板，面板包含效果、预设、曲线、素材四个工作区。</p>
+
+        <h3>效果</h3>
+        <ul>
+          <li>按名称或分类排序，按插件来源筛选；动态预览悬停播放。</li>
+          <li>双击效果，或点卡片上的添加按钮，把效果加到当前选中的图层。</li>
+          <li>收藏效果，并与分类条件组合筛选。</li>
+        </ul>
+
+        <h3>预设</h3>
+        <ul>
+          <li>浏览 Hub 中导入的预设及预览；用户预设按文件夹分层，可展开或收起。</li>
+          <li>双击预设或点右下角 <code>+</code> 应用；长按可删除库内预设。</li>
+          <li>分类和收藏与 Hub 双向共用，在任一端修改后切回对应页面即可看到。</li>
+        </ul>
+
+        <h3>曲线</h3>
+        <ul>
+          <li>支持两点和多点曲线模式，以及值曲线、速度曲线和空间路径图。</li>
+          <li>多点模式可双击插入节点、拖动节点与把手，用 Delete / Backspace 删除中间节点。</li>
+          <li>工具栏支持读取当前曲线、曲线反向、关键帧交换、左右冻结、0.1 网格磁吸和本地撤销/重做。</li>
+          <li>可保存单点和多点曲线预设；多关键帧应用要求正好选中两个关键帧，只写入该区间。</li>
+        </ul>
+
+        <h3>素材</h3>
+        <ul>
+          <li>只登记一个素材根目录，不复制、不移动、不修改源文件。</li>
+          <li>按目录浏览，点顶部面包屑逐级回退；分类计数与搜索只统计当前所在目录。</li>
+          <li>视频单击播放，音频显示波形并可播放/停止；双击视频、图片或音频会导入项目并放到当前合成的时间指示器位置。</li>
+          <li><code>.aep</code> 只导入工程，不解析内部合成，也不会自动打开。</li>
+        </ul>
+        <p class="docs-tip">
+          卸载 DreamEngine 会清理面板脚本、预设库、背景、缓存和日志。
+          如需保留预设，请在卸载前备份「文档/DreamEngine/」。
+        </p>
+      </section>
+    </article>
   </section>
 
   <aside class="library-inspector" id="libraryInspector" hidden>
@@ -564,8 +725,8 @@
 </div>
 
 <div class="modal-mask" id="presetRenameDialog" hidden>
-  <form class="modal-card" id="presetRenameForm">
-    <h3>重命名预设</h3>
+  <form class="modal-card" id="presetRenameForm" role="dialog" aria-modal="true" aria-labelledby="presetRenameTitle">
+    <h3 id="presetRenameTitle">重命名预设</h3>
     <label class="modal-field">
       <span>文件名</span>
       <input id="presetRenameInput" type="text" maxlength="120" autocomplete="off" spellcheck="false">
@@ -579,8 +740,8 @@
 
 
 <div class="modal-mask" id="presetPreviewDialog" hidden>
-  <form class="modal-card" id="presetPreviewForm">
-    <h3>上传预设预览</h3>
+  <form class="modal-card" id="presetPreviewForm" role="dialog" aria-modal="true" aria-labelledby="presetPreviewTitle">
+    <h3 id="presetPreviewTitle">上传预设预览</h3>
     <p id="presetPreviewFile" class="muted"></p>
     <label class="modal-field" id="presetPreviewFpsField">
       <span>帧率 FPS</span>

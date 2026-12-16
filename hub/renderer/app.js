@@ -23,10 +23,6 @@ const state = {
   view: "presets",
   renderMode: "preset",
   logKind: "preset",
-  rendering: false,
-  stopRequested: false,
-  pluginEffectRendering: false,
-  pluginEffectStopRequested: false,
   pluginCatalog: null,
   pluginCatalogScanning: false,
   pluginEffectSelection: new Map(),
@@ -41,9 +37,7 @@ const state = {
   effectGroupCollapsed: {},
   effectHoverStop: null,
   presetSelection: new Map(),
-  pollTimer: null,
-  pluginEffectPollTimer: null,
-  logTimer: null,
+  presetMarquee: null,
   presetHoldTimer: null,
   presetHoverStop: null,
   presetDeletePath: "",
@@ -228,9 +222,14 @@ const effectSidebar = createSidebarController({
   collapsedKey: EFFECT_SIDEBAR_COLLAPSED_KEY,
 });
 
-/* 预设渲染、插件效果渲染、插件目录扫描共用同一套 AE 独占资源 */
+/* 预设渲染、插件效果渲染、插件目录扫描共用同一套 AE 独占资源。
+   渲染进程已不再接收 render:state 推送，真正的运行状态在流程内部轮询，
+   所以忙碌判断以 PreviewFlow.isBusy() 为准（含渲染与属性获取）。 */
 function anyJobBusy() {
-  return state.rendering || state.pluginEffectRendering || state.pluginCatalogScanning;
+  if (window.PreviewFlow && typeof window.PreviewFlow.isBusy === "function") {
+    return !!window.PreviewFlow.isBusy() || state.pluginCatalogScanning;
+  }
+  return state.pluginCatalogScanning;
 }
 
 function hubHas(name) {
@@ -362,6 +361,7 @@ function setView(name) {
     effects: { eyebrow: "LIBRARY", title: "资源库" },
     render: { eyebrow: "PREVIEW", title: "预览渲染" },
     settings: { eyebrow: "SETTINGS", title: "设置" },
+    docs: { eyebrow: "GUIDE", title: "使用文档" },
   }[target] || { eyebrow: "LIBRARY", title: "资源库" };
   const header = $("libraryHeader");
   if (header) header.hidden = false;
@@ -387,6 +387,7 @@ function setView(name) {
   $("viewEffects").hidden = target !== "effects";
   $("viewRender").hidden = target !== "render";
   $("viewSettings").hidden = target !== "settings";
+  $("viewDocs").hidden = target !== "docs";
   if (!libraryView || (inspectorKind && inspectorKind !== (target === "effects" ? "effect" : "preset"))) hideInspector();
 
   if (target === "effects") loadEffects();
@@ -623,13 +624,24 @@ function categoryRow(id, label, count, depth, folder) {
       const arrow = document.createElement("span");
       arrow.className = "category-toggle";
       arrow.setAttribute("role", "button");
+      arrow.setAttribute("tabindex", "0");
       arrow.setAttribute("aria-label", folder.collapsed ? "展开" : "收起");
+      arrow.setAttribute("aria-expanded", folder.collapsed ? "false" : "true");
       arrow.textContent = folder.collapsed ? "▸" : "▾";
+      const toggleFolder = () => {
+        state.presetFolderCollapsed[folder.path] = !folder.collapsed;
+        renderCategories();
+      };
       arrow.addEventListener("click", (event) => {
         event.preventDefault();
         event.stopPropagation();
-        state.presetFolderCollapsed[folder.path] = !folder.collapsed;
-        renderCategories();
+        toggleFolder();
+      });
+      arrow.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " " && event.keyCode !== 13 && event.keyCode !== 32) return;
+        event.preventDefault();
+        event.stopPropagation();
+        toggleFolder();
       });
       main.appendChild(arrow);
     } else {
@@ -767,6 +779,9 @@ function bindCategoryButton(thumb, item) {
     openCategoryMenu(item, rect.left, rect.bottom + 4);
   });
   button.addEventListener("dblclick", (event) => event.stopPropagation());
+  /* 长按删除的计时器挂在卡片上：分类按钮必须拦住 pointerdown，
+     否则按住稍久（触控板很容易超过 650ms）会弹出删除确认框。 */
+  button.addEventListener("pointerdown", (event) => event.stopPropagation());
   thumb.appendChild(button);
 }
 
@@ -984,6 +999,24 @@ function closePresetPreviewDialog() {
   $("presetPreviewConfirm").disabled = false;
   $("presetPreviewProgress").hidden = true;
 }
+
+/* 弹窗焦点陷阱：Tab / Shift+Tab 在弹窗内循环（与 about.js 的实现保持一致） */
+function trapModalFocus(event, dialog) {
+  if (!dialog || dialog.hidden || event.key !== "Tab") return;
+  const items = dialog.querySelectorAll(
+    "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href]",
+  );
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
 function openCategoryAdminMenu(category, x, y) {
   const menu = $("categoryMenu");
   menu.textContent = "";
@@ -1052,7 +1085,7 @@ async function togglePresetFavorite(item) {
 }
 
 async function clearPresetRender(item) {
-  if (state.rendering) {
+  if (anyJobBusy()) {
     setStatus("请先停止当前渲染任务，再清空预设预览", true);
     return;
   }
@@ -1228,6 +1261,8 @@ function renderPresets() {
       img.src = previewUrl(item, item.thumb);
       img.alt = item.name;
       img.loading = "lazy";
+      /* 卡片图片不参与浏览器原生拖放，否则从卡片拖出会触发一次空的 drop 导入。 */
+      img.draggable = false;
       thumb.appendChild(img);
       bindPresetHoverPreview(card, img, item);
       if (!item.animated || item.frames <= 1) {
@@ -1369,6 +1404,7 @@ function openPresetBulkDelete(items) {
   const confirm = $("presetDeleteConfirm");
   confirm.disabled = false;
   $("presetDeleteDialog").hidden = false;
+  $("presetDeleteCancel").focus();
 }
 
 function openPresetBulkMenu(items, x, y) {
@@ -1433,7 +1469,8 @@ function updatePresetSelectionUI() {
   renderBtn.disabled = count === 0 || anyJobBusy();
   $("btnClearSelection").disabled = count === 0;
   const selectionBar = $("presetSelectionBar");
-  if (selectionBar) selectionBar.hidden = count === 0;
+  /* 框选进行中不改选择栏显隐：否则第一次框选时网格会被选择栏推下去，选框跟着跳。 */
+  if (selectionBar && !state.presetMarquee) selectionBar.hidden = count === 0;
   const selectionText = $("presetSelectionText");
   if (selectionText) selectionText.textContent = `已选 ${count} 项`;
   const exportBtn = $("btnPresetPackageExport");
@@ -1474,6 +1511,159 @@ function clearPresetSelection() {
   state.presetSelection.clear();
   updatePresetSelectionUI();
   setStatus("已清空预设选择");
+}
+
+function rectsIntersect(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+function normalizedMarqueeRect(startX, startY, endX, endY) {
+  return {
+    left: Math.min(startX, endX),
+    top: Math.min(startY, endY),
+    right: Math.max(startX, endX),
+    bottom: Math.max(startY, endY),
+  };
+}
+
+function updatePresetMarqueeSelection(grid, marqueeRect) {
+  const marquee = state.presetMarquee;
+  if (!marquee) return;
+
+  /* 普通拖动只保留命中卡片；按住 Ctrl/Shift 时在原选择上追加。 */
+  state.presetSelection = marquee.append ? new Map(marquee.baseSelection) : new Map();
+  for (const card of grid.querySelectorAll(".card")) {
+    if (!rectsIntersect(card.getBoundingClientRect(), marqueeRect)) continue;
+    const path = card.dataset.path || "";
+    if (path) state.presetSelection.set(pathKey(path), path);
+  }
+  updatePresetSelectionUI();
+}
+
+function cancelPresetMarquee() {
+  const marquee = state.presetMarquee;
+  if (!marquee) return;
+  state.presetSelection = new Map(marquee.baseSelection);
+  marquee.element.remove();
+  marquee.grid.classList.remove("marquee-active");
+  if (marquee.grid.hasPointerCapture && marquee.grid.hasPointerCapture(marquee.pointerId)) {
+    marquee.grid.releasePointerCapture(marquee.pointerId);
+  }
+  state.presetMarquee = null;
+  updatePresetSelectionUI();
+  setStatus(
+    state.presetSelection.size
+      ? `已选择 ${state.presetSelection.size} 个预设`
+      : "已清空预设选择",
+  );
+}
+
+function finishPresetMarquee(pointerId) {
+  const marquee = state.presetMarquee;
+  if (!marquee || marquee.pointerId !== pointerId) return;
+  marquee.element.remove();
+  marquee.grid.classList.remove("marquee-active");
+  if (marquee.grid.hasPointerCapture && marquee.grid.hasPointerCapture(pointerId)) {
+    marquee.grid.releasePointerCapture(pointerId);
+  }
+  state.presetMarquee = null;
+  updatePresetSelectionUI();
+  setStatus(
+    state.presetSelection.size
+      ? `已选择 ${state.presetSelection.size} 个预设`
+      : "已清空预设选择",
+  );
+}
+
+function bindPresetMarquee(grid) {
+  if (!grid) return;
+
+  grid.addEventListener("pointerdown", (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    if (state.view !== "presets") return;
+    const target = event.target instanceof Element ? event.target : null;
+    if (target && target.closest(".card, button, input, label, a")) return;
+
+    event.preventDefault();
+    cancelPresetHold();
+    const gridRect = grid.getBoundingClientRect();
+    /* 起点记 client 坐标：pointermove 时网格即使轻微位移，选框也不会和按下点脱节。 */
+    const startClientX = event.clientX;
+    const startClientY = event.clientY;
+    const startX = startClientX - gridRect.left + grid.scrollLeft;
+    const startY = startClientY - gridRect.top + grid.scrollTop;
+    const append = event.ctrlKey || event.shiftKey;
+    /* 无论是否追加，都保存拖动前的选择；Esc 取消时据此恢复。 */
+    const baseSelection = new Map(state.presetSelection);
+
+    const element = document.createElement("div");
+    element.className = "preset-marquee";
+    element.style.left = `${startX}px`;
+    element.style.top = `${startY}px`;
+    element.style.width = "0";
+    element.style.height = "0";
+    grid.appendChild(element);
+    grid.classList.add("marquee-active");
+
+    state.presetMarquee = {
+      pointerId: event.pointerId,
+      grid,
+      element,
+      startX,
+      startY,
+      startClientX,
+      startClientY,
+      append,
+      baseSelection,
+    };
+
+    if (grid.setPointerCapture) grid.setPointerCapture(event.pointerId);
+  });
+
+  grid.addEventListener("pointermove", (event) => {
+    const marquee = state.presetMarquee;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    event.preventDefault();
+
+    const gridRect = grid.getBoundingClientRect();
+    /* 选框几何用视口坐标计算，再换算成网格内容坐标来定位元素。 */
+    const viewportRect = normalizedMarqueeRect(
+      marquee.startClientX,
+      marquee.startClientY,
+      event.clientX,
+      event.clientY,
+    );
+    const left = viewportRect.left - gridRect.left + grid.scrollLeft;
+    const top = viewportRect.top - gridRect.top + grid.scrollTop;
+
+    marquee.element.style.left = `${left}px`;
+    marquee.element.style.top = `${top}px`;
+    marquee.element.style.width = `${viewportRect.right - viewportRect.left}px`;
+    marquee.element.style.height = `${viewportRect.bottom - viewportRect.top}px`;
+
+    updatePresetMarqueeSelection(grid, viewportRect);
+  });
+
+  grid.addEventListener("pointerup", (event) => {
+    if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
+      const marquee = state.presetMarquee;
+      updatePresetMarqueeSelection(
+        grid,
+        normalizedMarqueeRect(
+          marquee.startClientX,
+          marquee.startClientY,
+          event.clientX,
+          event.clientY,
+        ),
+      );
+      finishPresetMarquee(event.pointerId);
+    }
+  });
+  grid.addEventListener("pointercancel", (event) => {
+    if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
+      cancelPresetMarquee();
+    }
+  });
 }
 
 function prunePresetSelection() {
@@ -1552,7 +1742,15 @@ async function loadPresets(options = {}) {
       /* 同步失败不阻塞预设库读取 */
     }
   }
-  const data = await window.hub.listPresets();
+  let data;
+  try {
+    data = await window.hub.listPresets();
+  } catch (error) {
+    /* 读接口失败（Documents 只读、文件被占用等）不能变成未处理拒绝，也不能让库空白无提示 */
+    setStatus("读取预设库失败：" + String((error && error.message) || error), true);
+    renderPresets();
+    return;
+  }
   state.presets = data.items || [];
   state.presetFolders = Array.isArray(data.folders) ? data.folders : [];
   if (state.presetCategory.startsWith("folder:")) {
@@ -1636,6 +1834,7 @@ function openPresetDelete(item) {
   const confirm = $("presetDeleteConfirm");
   confirm.disabled = false;
   $("presetDeleteDialog").hidden = false;
+  $("presetDeleteCancel").focus();
 }
 
 function closePresetDelete() {
@@ -1643,6 +1842,8 @@ function closePresetDelete() {
   state.presetDeletePath = "";
   state.presetDeletePaths = [];
   state.presetDeleteName = "";
+  /* 长按触发删除后取消时也要清掉标记，否则下一次点击会被当作“忽略这次点击”吞掉 */
+  state.presetHoldTriggeredPath = "";
   $("presetDeleteDialog").hidden = true;
 }
 
@@ -1733,6 +1934,7 @@ async function addPresets() {
 }
 
 async function addDroppedPresets(files) {
+  if (!files || !files.length) return;
   const paths = [];
   for (const file of files) {
     try {
@@ -2313,6 +2515,8 @@ async function renderSingleEffect(item) {
   handoffToPreview("effect", {
     items: [effectPlanItem(item)],
     entry: { view: "effects" },
+    /* 单独渲染承诺强制重渲：绕过已生成预览与黑名单 */
+    force: true,
   });
 }
 
@@ -2323,6 +2527,8 @@ function openEffectTuning(item) {
     items: [effectPlanItem(item)],
     entry: { view: "effects" },
     manualTuning: true,
+    /* 调参后要按新参数重渲，已生成的条目不能跳过 */
+    force: true,
   });
 }
 
@@ -2672,15 +2878,27 @@ async function syncEffectCategories() {
       setStatus("扫描启动失败：" + ((started && started.reason) || "未知原因"), true);
       return;
     }
+    let phase = "";
+    let message = "";
     for (let i = 0; i < 300; i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 2000));
       const snap = await window.hub.pluginEffectsSnapshot();
       const st = (snap && snap.state) || snap || {};
-      if (st.phase === "done" || st.phase === "failed" || st.phase === "cancelled") break;
+      phase = String(st.phase || "");
+      message = String(st.message || "");
+      if (phase === "done" || phase === "failed" || phase === "cancelled") break;
     }
     await refreshPluginCatalog();
     await loadEffects();
-    setStatus("插件目录已同步");
+    if (phase === "done") {
+      setStatus("插件目录已同步");
+    } else if (phase === "failed") {
+      setStatus("同步 AE 分类失败：" + (message || "扫描进程报告失败，详见日志"), true);
+    } else if (phase === "cancelled") {
+      setStatus("同步 AE 分类已取消", true);
+    } else {
+      setStatus("同步 AE 分类超时（10 分钟），请重试或查看日志", true);
+    }
   } catch (error) {
     setStatus("同步 AE 分类失败：" + String((error && error.message) || error), true);
   } finally {
@@ -2728,6 +2946,8 @@ async function renderSinglePreset(item) {
       },
     ],
     entry: { view: "presets" },
+    /* 单独渲染承诺强制重渲：绕过已生成预览与黑名单 */
+    force: true,
   });
 }
 
@@ -2871,6 +3091,10 @@ function fillSettings(snap) {
   if (clearAeButton) clearAeButton.disabled = !manualAe;
 
   $("setPresets").textContent = snap.paths.presets;
+  const presetSize = (snap.paths && snap.paths.presetSize) || { bytes: 0, files: 0 };
+  $("setPresetSize").textContent =
+    (presetSize.bytes ? formatSize(presetSize.bytes) : "0 B") +
+    ` · ${presetSize.files || 0} 个文件`;
   setRevealTarget("btnOpenBg", snap.paths.backgrounds);
   setRevealTarget("btnOpenProbe", snap.paths.probe);
 
@@ -2908,6 +3132,27 @@ async function setTheme(theme) {
   setStatus(theme === "light" ? "已切换为浅色主题" : "已切换为深色主题");
 }
 
+function applyCardStyle(cardStyle) {
+  const value = cardStyle === "overlay" ? "overlay" : "below";
+  document.documentElement.dataset.cardStyle = value;
+  const select = $("setCardStyle");
+  if (select) select.value = value;
+}
+
+async function setCardStyle(cardStyle) {
+  if (!hubHas("setCardStyle")) {
+    setStatus("主进程尚未提供卡片呈现方式设置接口", true);
+    return;
+  }
+  const result = await window.hub.setCardStyle(cardStyle);
+  if (!result || !result.ok) {
+    setStatus("保存卡片呈现方式失败：" + ((result && result.reason) || "未知原因"), true);
+    return;
+  }
+  applyCardStyle(cardStyle);
+  setStatus(cardStyle === "overlay" ? "已切换为卡片内显示" : "已切换为卡片下方显示");
+}
+
 /* 面板没有设置页：语言偏好存在共享的 ui_prefs.json，由 Hub 读写 */
 async function refreshUiPrefs() {
   const select = $("setPanelLang");
@@ -2917,10 +3162,12 @@ async function refreshUiPrefs() {
     const lang = (prefs && prefs.panelLang) || "zh";
     select.value = lang;
     applyTheme(prefs && prefs.theme);
+    applyCardStyle(prefs && prefs.cardStyle);
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
   } catch {
     select.value = "zh";
     applyTheme("dark");
+    applyCardStyle("below");
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage("zh");
   }
 }
@@ -3049,6 +3296,86 @@ async function resetPreviewRoot() {
   }
 }
 
+async function choosePresetRoot() {
+  if (!hubHas("choosePresetRoot")) {
+    setStatus("主进程尚未提供预设目录设置接口", true);
+    return;
+  }
+  if (anyJobBusy()) {
+    setStatus("请先停止当前渲染任务，再切换预设目录", true);
+    return;
+  }
+  try {
+    const result = await window.hub.choosePresetRoot();
+    if (!result || !result.ok) {
+      if (result && result.reason === "cancelled") {
+        setStatus("已取消切换预设目录");
+        return;
+      }
+      const messages = {
+        busy: "有渲染任务正在运行，请先停止",
+        empty_root: "目录路径无效",
+        nested_root: "新目录不能位于当前预设目录内部，也不能反向包含当前目录",
+        target_not_empty: "目标目录必须为空",
+        target_unavailable: "目标目录不可用",
+        source_unavailable: "当前预设目录不可用",
+        migration_failed: "迁移预设文件失败",
+        settings_write_failed: "保存预设目录设置失败",
+      };
+      const reason = String((result && result.reason) || "");
+      const detail = String((result && result.detail) || "");
+      setStatus("切换预设目录失败：" + (messages[reason] || detail || reason || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    await loadPresets({ skipSync: true });
+    setStatus(
+      result.cleanupWarning
+        ? `预设库目录已切换到 ${result.root}；旧目录未能完全清理：${result.cleanupWarning}`
+        : `预设库目录已切换到 ${result.root}`,
+      !!result.cleanupWarning,
+    );
+  } catch (error) {
+    setStatus("切换预设目录失败：" + String((error && error.message) || error), true);
+  }
+}
+
+async function resetPresetRoot() {
+  if (!hubHas("resetPresetRoot")) {
+    setStatus("主进程尚未提供恢复默认预设目录接口", true);
+    return;
+  }
+  if (anyJobBusy()) {
+    setStatus("请先停止当前渲染任务，再恢复默认预设目录", true);
+    return;
+  }
+  try {
+    const result = await window.hub.resetPresetRoot();
+    if (!result || !result.ok) {
+      const messages = {
+        busy: "有渲染任务正在运行，请先停止",
+        target_not_empty: "默认预设目录不是空目录，无法自动迁回",
+        migration_failed: "迁移预设文件失败",
+        settings_write_failed: "保存预设目录设置失败",
+      };
+      const reason = String((result && result.reason) || "");
+      const detail = String((result && result.detail) || "");
+      setStatus("恢复默认预设目录失败：" + (messages[reason] || detail || reason || "未知原因"), true);
+      return;
+    }
+    await refreshAeState();
+    await loadPresets({ skipSync: true });
+    setStatus(
+      result.cleanupWarning
+        ? `已恢复默认预设目录：${$("setPresets").textContent}；旧目录未能完全清理：${result.cleanupWarning}`
+        : `已恢复默认预设目录：${$("setPresets").textContent}`,
+      !!result.cleanupWarning,
+    );
+  } catch (error) {
+    setStatus("恢复默认预设目录失败：" + String((error && error.message) || error), true);
+  }
+}
+
 /* ---------- 绑定 ---------- */
 
 /* 卡片 3D 聚焦：指针在卡片上移动时轻微倾斜并跟随高光，离开后回正。
@@ -3103,6 +3430,7 @@ function bindCardTilt(grid) {
 function bind() {
   bindCardTilt($("grid"));
   bindCardTilt($("effectGrid"));
+  bindPresetMarquee($("grid"));
   presetSidebar.init();
   effectSidebar.init();
   readEffectCollapsedGroups();
@@ -3194,6 +3522,10 @@ function bind() {
     if (event.target === $("presetRenameDialog")) closePresetRename();
   });
   document.addEventListener("keydown", (event) => {
+    trapModalFocus(event, $("presetDeleteDialog"));
+    trapModalFocus(event, $("presetRenameDialog"));
+    trapModalFocus(event, $("presetPreviewDialog"));
+    if (event.key === "Escape" && state.presetMarquee) cancelPresetMarquee();
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
@@ -3203,6 +3535,13 @@ function bind() {
   });
 
   const presetView = $("viewPresets");
+  /* 拖到预设视图以外时也要阻止 Chromium 的默认行为，否则可能把窗口导航到被拖入的文件 */
+  window.addEventListener("dragover", (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
+  });
+  window.addEventListener("drop", (event) => {
+    if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault();
+  });
   presetView.addEventListener("dragenter", (event) => {
     if ([...(event.dataTransfer?.types || [])].includes("Files")) {
       presetView.classList.add("drop-over");
@@ -3220,7 +3559,10 @@ function bind() {
   presetView.addEventListener("drop", async (event) => {
     event.preventDefault();
     presetView.classList.remove("drop-over");
-    await addDroppedPresets([...(event.dataTransfer?.files || [])]);
+    const files = [...(event.dataTransfer?.files || [])];
+    /* 图片/文本等非文件拖放没有 Files，直接忽略，不当成导入失败。 */
+    if (!files.length) return;
+    await addDroppedPresets(files);
   });
 
   $("btnRefresh").addEventListener("click", async () => {
@@ -3290,15 +3632,20 @@ function bind() {
   $("btnOpenBg").addEventListener("click", () => revealSettingPath("btnOpenBg"));
   $("btnOpenProbe").addEventListener("click", () => revealSettingPath("btnOpenProbe"));
   $("btnChoosePreviewRoot").addEventListener("click", choosePreviewRoot);
+  $("btnChoosePresetRoot").addEventListener("click", choosePresetRoot);
   $("btnChooseAeExe").addEventListener("click", chooseAeExe);
   $("btnClearAeExe").addEventListener("click", clearAeExe);
   $("btnResetPreviewRoot").addEventListener("click", resetPreviewRoot);
+  $("btnResetPresetRoot").addEventListener("click", resetPresetRoot);
   $("btnOpenPreviewRoot").addEventListener("click", () => window.hub.reveal($("setPreviewRoot").textContent));
   $("setPanelLang").addEventListener("change", (event) => {
     setPanelLanguage(event.target.value);
   });
   $("setTheme").addEventListener("change", (event) => {
     setTheme(event.target.value);
+  });
+  $("setCardStyle").addEventListener("change", (event) => {
+    setCardStyle(event.target.value);
   });
   $("setAeGuard").addEventListener("change", (event) => {
     if (!(window.PreviewFlow && window.PreviewFlow.setAeGuardEnabled)) return;
@@ -3332,17 +3679,21 @@ function bind() {
 }
 
 async function boot() {
-  bind();
-  if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
-  await refreshUiPrefs();
-  const snap = await refreshAeState();
-  await loadPresetCategories();
-  await loadPresets();
-  await loadEffects();
-  await refreshPluginCatalog();
+  try {
+    bind();
+    if (window.AEV_HubI18n) await window.AEV_HubI18n.init();
+    await refreshUiPrefs();
+    const snap = await refreshAeState();
+    await loadPresetCategories();
+    await loadPresets();
+    await loadEffects();
+    await refreshPluginCatalog();
 
-  if (!snap.ext.installed) {
-    setStatus("没有检测到已安装的 DreamEngine 面板，先跑安装包里的安装脚本", true);
+    if (!snap.ext.installed) {
+      setStatus("没有检测到已安装的 DreamEngine 面板，先跑安装包里的安装脚本", true);
+    }
+  } catch (error) {
+    setStatus("Hub 初始化失败：" + String((error && error.message) || error), true);
   }
 }
 

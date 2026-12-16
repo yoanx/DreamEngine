@@ -139,6 +139,18 @@ function parseArray(raw) {
   return { ok: true, value: parsed, valueType: "array" };
 }
 
+/** 无 valueType（或 text）时按值本身推断；推断不出来才算非法 */
+function inferValue(raw) {
+  if (!raw) return { ok: true, value: null, valueType: "" };
+  if (/^(true|false)$/i.test(raw)) {
+    return { ok: true, value: raw.toLowerCase() === "true", valueType: "boolean" };
+  }
+  if (raw.startsWith("[")) return parseArray(raw);
+  const number = Number(raw);
+  if (Number.isFinite(number)) return { ok: true, value: number, valueType: "number" };
+  return { ok: false, reason: "unknown_value_type" };
+}
+
 /** 解析 value/valueType；空值返回 null（preset-only 行） */
 function parseValue(valueType, value) {
   const type = String(valueType === null || valueType === undefined ? "" : valueType)
@@ -146,18 +158,15 @@ function parseValue(valueType, value) {
     .toLowerCase();
   const raw = String(value === null || value === undefined ? "" : value).trim();
 
-  if (!type) {
-    if (!raw) return { ok: true, value: null, valueType: "" };
-    if (/^(true|false)$/i.test(raw)) {
-      return { ok: true, value: raw.toLowerCase() === "true", valueType: "boolean" };
-    }
-    if (raw.startsWith("[")) return parseArray(raw);
-    const number = Number(raw);
-    if (Number.isFinite(number)) return { ok: true, value: number, valueType: "number" };
-    return { ok: false, reason: "unknown_value_type" };
-  }
+  if (!type) return inferValue(raw);
 
-  if (!VALUE_TYPES.has(type)) return { ok: false, reason: "bad_value_type" };
+  if (!VALUE_TYPES.has(type)) {
+    /* manual_effect.parseDump 对无法解析成数字的 OneD 会标成 text。
+       这种行不能直接判死（否则一个参数会让整张表不落盘）：先尝试按值推断，
+       能推断成数字/布尔/数组就保存，推断不出来才拒绝这一行。 */
+    if (type === "text") return inferValue(raw);
+    return { ok: false, reason: "bad_value_type" };
+  }
 
   if (type === "number") {
     if (!raw) return { ok: false, reason: "bad_number" };

@@ -1,9 +1,10 @@
 /* ============================================================
  * paths.js —— 全项目唯一的路径定义
  *
- * 这里的每个常量都必须和另外两处**完全一致**：
+ * 默认路径必须和另外两处**完全一致**：
  *   · tools/generate_plugin_presets.ps1（离线渲染脚本）
  *   · cep/com.dreamengine.panel/engine/store.jsx（面板数据层）
+ * 预设根目录允许用户覆盖；三处都读取同一份 preset_settings.json。
  * 三边不一致的后果是「Hub 导入了，面板看不见」这类最难查的问题。
  *
  * 不依赖 electron：可以脱离 GUI 单独跑（tools/test-hub.mjs 就是这么测的）。
@@ -11,6 +12,7 @@
 
 const path = require("node:path");
 const os = require("node:os");
+const presetPaths = require("./preset_paths");
 
 /**
  * @param {{docsDir?: string, appData?: string}} [opts]
@@ -25,15 +27,14 @@ function createPaths(opts = {}) {
   const probe = path.join(docsDir, "DreamEngineProbe");
   const dataDir = path.join(extDir, "data");
 
-  return {
+  const paths = {
     docsDir,
     appData,
     extDir,
     dataDir,
     userRoot,
 
-    /* 用户资产：升级安装时绝不能被覆盖（install_dreamengine.ps1 也认这两个目录） */
-    presets: path.join(userRoot, "presets"),
+    /* 用户资产：升级安装时绝不能被覆盖；presets 由下方动态 getter 提供 */
     backgrounds: path.join(userRoot, "backgrounds"),
     presetCategories: path.join(userRoot, "preset_categories.json"),
     presetCustomPreviews: path.join(userRoot, "preset_custom_previews.json"),
@@ -52,6 +53,8 @@ function createPaths(opts = {}) {
     effectParamsRoot: path.join(userRoot, "effect_params"),
     /* 用户选择的预览产物根目录设置（数据与预设共用） */
     previewSettings: path.join(userRoot, "preview_settings.json"),
+    /* 用户选择的预设根目录设置 */
+    presetSettings: path.join(userRoot, "preset_settings.json"),
 
     /* 离线渲染的约定目录 */
     probe,
@@ -96,6 +99,15 @@ function createPaths(opts = {}) {
     builtinManifest: path.join(dataDir, "manifest.json"),
     manifestXml: path.join(extDir, "CSXS", "manifest.xml"),
   };
+
+  /* 预设根目录可由用户在 Hub 设置；保留 paths.presets 这个统一入口。 */
+  Object.defineProperty(paths, "presets", {
+    enumerable: true,
+    get() {
+      return presetPaths.currentRoot(paths);
+    },
+  });
+  return paths;
 }
 
 module.exports = { createPaths };

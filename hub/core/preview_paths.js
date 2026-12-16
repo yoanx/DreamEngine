@@ -38,6 +38,8 @@ function normalizedRoot(value) {
 }
 
 function readSettings(paths) {
+  /* Documents 副本是权威来源；扩展 data 副本只为兼容旧安装/面板读取保留，
+     仅在权威文件缺失时回退。 */
   const doc = readJson(paths.previewSettings, null) ||
     readJson(path.join(paths.dataDir, "preview_settings.json"), null);
   const root = normalizedRoot(doc && doc.root);
@@ -92,8 +94,31 @@ function logicalValue(kind, relative) {
 function writeSettings(paths, root) {
   const value = normalizedRoot(root);
   const doc = { version: 1, root: value };
-  writeJsonAtomic(paths.previewSettings, doc);
-  writeJsonAtomic(path.join(paths.dataDir, "preview_settings.json"), doc);
+  const mirrorFile = path.join(paths.dataDir, "preview_settings.json");
+  const previous = readJson(paths.previewSettings, null);
+  /* Documents 是权威副本，扩展 data 副本给面板读，两份必须一致。
+     任一份写失败都回滚并抛错，让调用方（迁移/切换目录）明确失败，
+     而不是留下“Hub 指向新目录、面板仍读旧目录”的不一致状态。 */
+  try {
+    writeJsonAtomic(paths.previewSettings, doc);
+  } catch (error) {
+    throw new Error(
+      "preview_settings_write_failed: " + String(error && error.message ? error.message : error),
+    );
+  }
+  try {
+    writeJsonAtomic(mirrorFile, doc);
+  } catch (error) {
+    try {
+      if (previous === null) fs.rmSync(paths.previewSettings, { force: true });
+      else writeJsonAtomic(paths.previewSettings, previous);
+    } catch {
+      /* 回滚失败时保留原始错误 */
+    }
+    throw new Error(
+      "preview_settings_mirror_failed: " + String(error && error.message ? error.message : error),
+    );
+  }
   return { ok: true, root: value };
 }
 
@@ -355,7 +380,12 @@ function writeDoc(entry) {
 
 function resetPreviewRoot(paths) {
   const result = migratePreviewRoot(paths, defaultRoot(paths));
-  if (result.ok) writeSettings(paths, "");
+  if (!result.ok) return result;
+  try {
+    writeSettings(paths, "");
+  } catch (error) {
+    return { ok: false, reason: "settings_write_failed", detail: String(error && error.message ? error.message : error) };
+  }
   return result;
 }
 
@@ -401,7 +431,11 @@ function migratePreviewRoot(paths, targetRoot) {
   if (!target) return { ok: false, reason: "empty_root" };
   const oldRoot = currentRoot(paths);
   if (path.resolve(oldRoot).toLowerCase() === target.toLowerCase()) {
-    writeSettings(paths, target);
+    try {
+      writeSettings(paths, target);
+    } catch (error) {
+      return { ok: false, reason: "settings_write_failed", detail: String(error && error.message ? error.message : error) };
+    }
     return { ok: true, unchanged: true, root: target };
   }
   if (isInside(oldRoot, target) || isInside(target, oldRoot)) {

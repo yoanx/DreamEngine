@@ -747,11 +747,13 @@ var AEV_Presets = (function () {
 
     /* ---------- 用户自建预设库 ---------- */
 
-    /** 预设库目录：我的文档/DreamEngine/presets */
+    /** 预设库目录：默认我的文档/DreamEngine/presets，可由 Hub 设置覆盖。 */
     function libraryDir() {
         if (typeof AEV_Store !== "undefined") {
             try {
-                var dir = AEV_Store.folderAt("presets");
+                var dir = AEV_Store.presetRootFolder
+                    ? AEV_Store.presetRootFolder()
+                    : AEV_Store.folderAt("presets");
                 if (dir) {
                     if (!dir.exists) dir.create();
                     return dir;
@@ -813,6 +815,152 @@ var AEV_Presets = (function () {
         return String(pathText || "").replace(/\\/g, "/").toLowerCase();
     }
 
+    /* ---------- 严格 JSON 解析（ES3） ----------
+     * ExtendScript 没有 JSON.parse，而 preset_catalog.json 位于用户目录、
+     * 可能被其它软件改坏；eval 会连里面的脚本一起执行。这里只接受
+     * RFC 8259 的 JSON 结构，其它一律抛错，由调用方按「索引损坏」处理。
+     * 与 preset_categories.jsx 里的实现保持一致（模块要能单独加载，
+     * 所以不跨文件共享）。
+     */
+    function parseJson(text) {
+        var source = String(text === undefined || text === null ? "" : text);
+        if (source.charCodeAt(0) === 0xFEFF) source = source.substring(1);
+        var index = 0;
+        var length = source.length;
+
+        function fail(message) {
+            throw new Error("bad_json:" + message);
+        }
+
+        function isDigit(ch) {
+            return ch >= "0" && ch <= "9";
+        }
+
+        function skipSpace() {
+            while (index < length) {
+                var ch = source.charAt(index);
+                if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r") index++;
+                else break;
+            }
+        }
+
+        function parseValue() {
+            skipSpace();
+            if (index >= length) fail("unexpected_end");
+            var ch = source.charAt(index);
+            if (ch === "{") return parseObject();
+            if (ch === "[") return parseArray();
+            if (ch === "\"") return parseString();
+            if (ch === "-" || isDigit(ch)) return parseNumber();
+            if (source.substring(index, index + 4) === "true") { index += 4; return true; }
+            if (source.substring(index, index + 5) === "false") { index += 5; return false; }
+            if (source.substring(index, index + 4) === "null") { index += 4; return null; }
+            fail("unexpected_token");
+        }
+
+        function parseObject() {
+            var out = {};
+            index++;
+            skipSpace();
+            if (source.charAt(index) === "}") { index++; return out; }
+            while (true) {
+                skipSpace();
+                if (source.charAt(index) !== "\"") fail("expect_key");
+                var key = parseString();
+                skipSpace();
+                if (source.charAt(index) !== ":") fail("expect_colon");
+                index++;
+                out[key] = parseValue();
+                skipSpace();
+                var ch = source.charAt(index);
+                if (ch === ",") { index++; continue; }
+                if (ch === "}") { index++; return out; }
+                fail("expect_object_end");
+            }
+        }
+
+        function parseArray() {
+            var out = [];
+            index++;
+            skipSpace();
+            if (source.charAt(index) === "]") { index++; return out; }
+            while (true) {
+                out.push(parseValue());
+                skipSpace();
+                var ch = source.charAt(index);
+                if (ch === ",") { index++; continue; }
+                if (ch === "]") { index++; return out; }
+                fail("expect_array_end");
+            }
+        }
+
+        function parseString() {
+            var out = "";
+            index++;
+            while (index < length) {
+                var ch = source.charAt(index);
+                if (ch === "\"") { index++; return out; }
+                if (ch === "\\") {
+                    index++;
+                    var esc = source.charAt(index);
+                    if (esc === "\"") out += "\"";
+                    else if (esc === "\\") out += "\\";
+                    else if (esc === "/") out += "/";
+                    else if (esc === "b") out += "\b";
+                    else if (esc === "f") out += "\f";
+                    else if (esc === "n") out += "\n";
+                    else if (esc === "r") out += "\r";
+                    else if (esc === "t") out += "\t";
+                    else if (esc === "u") {
+                        var hex = source.substring(index + 1, index + 5);
+                        if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail("bad_unicode");
+                        out += String.fromCharCode(parseInt(hex, 16));
+                        index += 4;
+                    } else {
+                        fail("bad_escape");
+                    }
+                    index++;
+                    continue;
+                }
+                if (ch.charCodeAt(0) < 0x20) fail("control_char");
+                out += ch;
+                index++;
+            }
+            fail("unterminated_string");
+        }
+
+        function parseNumber() {
+            var start = index;
+            if (source.charAt(index) === "-") index++;
+            if (source.charAt(index) === "0") {
+                index++;
+            } else if (isDigit(source.charAt(index))) {
+                while (index < length && isDigit(source.charAt(index))) index++;
+            } else {
+                fail("bad_number");
+            }
+            if (source.charAt(index) === ".") {
+                index++;
+                if (!isDigit(source.charAt(index))) fail("bad_number");
+                while (index < length && isDigit(source.charAt(index))) index++;
+            }
+            var exp = source.charAt(index);
+            if (exp === "e" || exp === "E") {
+                index++;
+                var sign = source.charAt(index);
+                if (sign === "+" || sign === "-") index++;
+                if (!isDigit(source.charAt(index))) fail("bad_number");
+                while (index < length && isDigit(source.charAt(index))) index++;
+            }
+            return Number(source.substring(start, index));
+        }
+
+        var value = parseValue();
+        skipSpace();
+        if (index !== length) fail("trailing_data");
+        return value;
+    }
+
     /** 读取 Hub 生成的 AE 外部预设索引；文件不存在或损坏时按空索引处理。 */
     function readExternalCatalog() {
         var file = new File(Folder.myDocuments.fsName + "/DreamEngineProbe/preset_catalog.json");
@@ -823,7 +971,7 @@ var AEV_Presets = (function () {
             if (!file.open("r")) return null;
             text = String(file.read() || "").replace(/^\uFEFF/, "");
             file.close();
-            var doc = eval("(" + text + ")");
+            var doc = parseJson(text);
             if (doc && doc.items instanceof Array) return doc;
         } catch (e) {}
         return null;

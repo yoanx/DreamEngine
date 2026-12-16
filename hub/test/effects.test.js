@@ -199,6 +199,94 @@ test("effects.list：matchName 改变但插件内同名时复用预览", () => {
   );
 });
 
+/* ============================================================
+ * 汉化插件名/显示名回归（previewKey 由用户可见字符串拼成，不能唯一依赖它）
+ * ============================================================ */
+
+test("effects.list：汉化插件名让 previewKey 对不上时，按显示名复用预览", () => {
+  const { paths } = makeWorkspace();
+  /* 导出方的条目：plugin=BCC / displayName=BCC Glow / previewKey=bcc::bcc glow */
+  const manifest = JSON.parse(fs.readFileSync(paths.pluginManifest, "utf8"));
+  const entry = manifest.items.find((item) => item.matchName === "BCC_GLOW");
+  entry.displayName = "BCC Glow";
+  entry.previewKey = effects.previewKey("BCC", "BCC Glow");
+  writeJson(paths.pluginManifest, manifest);
+  /* 本机是汉化版：插件名译成「BCC汉化」，插件升级后 matchName 也变了 */
+  fs.writeFileSync(
+    paths.pluginCatalog,
+    [
+      CATALOG_HEADER,
+      "BCC_GLOW_V2\tBCC Glow\t光效\tBCC汉化\t0\t\t0",
+    ].join("\r\n") + "\r\n",
+    "utf8",
+  );
+
+  const lib = effects.list(paths);
+  const current = lib.items.find((item) => item.matchName === "BCC_GLOW_V2");
+  assert.equal(current.hasPreview, true);
+  assert.equal(current.generated, true);
+  assert.equal(current.plugin, "BCC汉化");
+  assert.equal(current.status, "rendered");
+  assert.equal(lib.counts.orphaned, 1);
+
+  /* 显示出来的预览也要能被「取消渲染」清掉，不能留一个点不动的按钮 */
+  const cleared = effects.clearPreview(paths, "BCC_GLOW_V2");
+  assert.equal(cleared.ok, true);
+  assert.equal(cleared.removed, 1);
+  assert.equal(
+    JSON.parse(fs.readFileSync(paths.pluginManifest, "utf8")).items.some(
+      (entry) => entry.matchName === "BCC_GLOW",
+    ),
+    false,
+  );
+});
+
+test("effects.list：显示名也被汉化时，用名字表的中英名桥接预览", () => {
+  const { paths } = makeWorkspace();
+  /* 名字表里 BCC_GLOW 的中文名是「BCC 发光」，包内条目只有英文 displayName */
+  const manifest = JSON.parse(fs.readFileSync(paths.pluginManifest, "utf8"));
+  const entry = manifest.items.find((item) => item.matchName === "BCC_GLOW");
+  entry.displayName = "BCC Glow";
+  entry.previewKey = effects.previewKey("BCC", "BCC Glow");
+  writeJson(paths.pluginManifest, manifest);
+  fs.writeFileSync(
+    paths.pluginCatalog,
+    [
+      CATALOG_HEADER,
+      "BCC_GLOW_V2\tBCC 发光\t光效\tBCC汉化\t0\t\t0",
+    ].join("\r\n") + "\r\n",
+    "utf8",
+  );
+
+  const current = effects.list(paths).items.find((item) => item.matchName === "BCC_GLOW_V2");
+  assert.equal(current.hasPreview, true);
+  assert.equal(current.generated, true);
+});
+
+test("effects.list：显示名相同但无法确定属于哪个插件时不乱挂预览", () => {
+  const { paths } = makeWorkspace();
+  /* 两条孤儿预览都叫 Glow，分属不同插件；本机目录行的插件名也被汉化，无法判定归属 */
+  writeJson(paths.pluginManifest, {
+    version: 1,
+    items: [
+      { matchName: "BCC_GLOW_OLD", plugin: "BCC", displayName: "Glow", previewKey: "bcc::glow", frames: 24, fps: 24, webpSrc: "frames/bcc.webp", stillSrc: "frames/bcc_still.webp" },
+      { matchName: "S_GLOW_OLD", plugin: "Sapphire", displayName: "Glow", previewKey: "sapphire::glow", frames: 24, fps: 24, webpSrc: "frames/bcc.webp", stillSrc: "frames/bcc_still.webp" },
+    ],
+  });
+  fs.writeFileSync(
+    paths.pluginCatalog,
+    [
+      CATALOG_HEADER,
+      "X_GLOW\tGlow\t光效\t其它插件汉化\t0\t\t0",
+    ].join("\r\n") + "\r\n",
+    "utf8",
+  );
+
+  const current = effects.list(paths).items.find((item) => item.matchName === "X_GLOW");
+  assert.equal(current.hasPreview, false);
+  assert.equal(current.status, "pending");
+});
+
 test("effect_favorites：缺失/损坏文件退化为空，切换按 matchName 落盘", () => {
   const { paths } = makeWorkspace();
   assert.deepEqual(effectFavorites.read(paths).items, []);

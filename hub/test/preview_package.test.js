@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const previewPackage = require("../core/preview_package");
+const effects = require("../core/effects");
 const { createPaths } = require("../core/paths");
 const previewPaths = require("../core/preview_paths");
 
@@ -378,4 +379,112 @@ test("预览包导入导出使用自定义预览根目录", async () => {
   const importedWebp = previewPaths.resolveFile(target.paths, builtin.items[0].webpSrc);
   assert.ok(importedWebp.startsWith(path.join(targetRoot, "effects")));
   assert.equal(fs.readFileSync(importedWebp, "utf8"), "webp");
+});
+
+/* ============================================================
+ * 汉化插件名回归：包内条目要按本机身份落盘，否则效果库匹配不到
+ * ============================================================ */
+
+function writeLocalizedCatalog(paths, row) {
+  fs.mkdirSync(paths.probe, { recursive: true });
+  fs.writeFileSync(
+    paths.pluginCatalog,
+    "matchName\tdisplayName\tcategory\tplugin\texcluded\treason\tnoPreview\r\n" +
+      row + "\r\n",
+    "utf8",
+  );
+}
+
+async function makePluginPackage(label) {
+  const source = makeWorkspace(label);
+  writeJson(path.join(source.paths.dataDir, "manifest.json"), {
+    version: 2,
+    cellSize: 10,
+    columns: 1,
+    width: 10,
+    height: 10,
+    sheets: [],
+    items: [],
+  });
+  writeJson(source.paths.pluginManifest, {
+    version: 1,
+    cellSize: 10,
+    columns: 1,
+    width: 10,
+    height: 10,
+    sheets: [],
+    items: [{
+      matchName: "BCC_GLOW",
+      plugin: "BCC",
+      displayName: "BCC Glow",
+      previewKey: "bcc::bcc glow",
+      frames: 24,
+      fps: 24,
+      effectPreviewVersion: 2,
+      webpSrc: "previews/effects/webp/bcc/anim/BCC_GLOW.webp",
+      stillSrc: "previews/effects/webp/bcc/stills/BCC_GLOW.webp",
+    }],
+  });
+  writeEffectFile(source.paths, "previews/effects/webp/bcc/anim/BCC_GLOW.webp", "anim");
+  writeEffectFile(source.paths, "previews/effects/webp/bcc/stills/BCC_GLOW.webp", "still");
+  const zipFile = path.join(source.root, `${label}.zip`);
+  const exported = await previewPackage.exportEffectPreviews(source.paths, zipFile);
+  assert.equal(exported.ok, true);
+  return zipFile;
+}
+
+test("导入预览包：本机汉化插件名 + matchName 不同，仍按本机身份挂上预览", async () => {
+  const zipFile = await makePluginPackage("l10n-match");
+  const target = makeWorkspace("l10n-match-target");
+  /* 本机是汉化版插件：插件名译成中文，插件升级后 matchName 也不同 */
+  writeLocalizedCatalog(target.paths, "BCC_GLOW_V2\tBCC Glow\t光效\tBCC汉化\t0\t\t0");
+  writeJson(path.join(target.paths.dataDir, "manifest.json"), {
+    version: 2, cellSize: 10, columns: 1, width: 10, height: 10, sheets: [], items: [],
+  });
+  writeJson(target.paths.pluginManifest, {
+    version: 1, cellSize: 10, columns: 1, width: 10, height: 10, sheets: [], items: [],
+  });
+
+  const imported = await previewPackage.importEffectPreviews(target.paths, zipFile);
+  assert.equal(imported.ok, true);
+
+  const plugin = JSON.parse(fs.readFileSync(target.paths.pluginManifest, "utf8"));
+  assert.equal(plugin.items.length, 1);
+  assert.equal(plugin.items[0].matchName, "BCC_GLOW_V2");
+  assert.equal(plugin.items[0].plugin, "BCC汉化");
+  assert.equal(plugin.items[0].displayName, "BCC Glow");
+  assert.equal(plugin.items[0].previewKey, "bcc汉化::bcc glow");
+  assert.equal(
+    fs.readFileSync(previewPaths.resolveFile(target.paths, plugin.items[0].webpSrc), "utf8"),
+    "anim",
+  );
+
+  const item = effects.list(target.paths).items.find((entry) => entry.matchName === "BCC_GLOW_V2");
+  assert.equal(item.hasPreview, true);
+  assert.equal(item.generated, true);
+  assert.equal(item.plugin, "BCC汉化");
+});
+
+test("导入预览包：matchName 相同但本机显示名汉化时，条目改用本机预览键", async () => {
+  const zipFile = await makePluginPackage("l10n-key");
+  const target = makeWorkspace("l10n-key-target");
+  writeLocalizedCatalog(target.paths, "BCC_GLOW\tBCC 发光\t光效\tBCC汉化\t0\t\t0");
+  writeJson(path.join(target.paths.dataDir, "manifest.json"), {
+    version: 2, cellSize: 10, columns: 1, width: 10, height: 10, sheets: [], items: [],
+  });
+  writeJson(target.paths.pluginManifest, {
+    version: 1, cellSize: 10, columns: 1, width: 10, height: 10, sheets: [], items: [],
+  });
+
+  const imported = await previewPackage.importEffectPreviews(target.paths, zipFile);
+  assert.equal(imported.ok, true);
+
+  const plugin = JSON.parse(fs.readFileSync(target.paths.pluginManifest, "utf8"));
+  assert.equal(plugin.items[0].matchName, "BCC_GLOW");
+  assert.equal(plugin.items[0].displayName, "BCC 发光");
+  assert.equal(plugin.items[0].previewKey, "bcc汉化::bcc 发光");
+
+  const item = effects.list(target.paths).items.find((entry) => entry.matchName === "BCC_GLOW");
+  assert.equal(item.hasPreview, true);
+  assert.equal(item.generated, true);
 });

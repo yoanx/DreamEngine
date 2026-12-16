@@ -31,7 +31,6 @@ const { bestAfterFX } = require(resolve(ROOT, "hub/core/ae.js"));
 const { createPaths } = require(resolve(ROOT, "hub/core/paths.js"));
 const previewPaths = require(resolve(ROOT, "hub/core/preview_paths.js"));
 const PROBE = resolve(homedir(), "Documents/DreamEngineProbe");
-const PRESET_DIR = resolve(homedir(), "Documents/DreamEngine/presets");
 const RUNTIME_DATA = resolve(
   process.env.APPDATA || "",
   "Adobe/CEP/extensions/com.dreamengine.panel/data",
@@ -49,6 +48,7 @@ const PATHS = createPaths({
   docsDir: resolve(homedir(), "Documents"),
   appData: process.env.APPDATA || undefined,
 });
+const PRESET_DIR = PATHS.presets;
 const PREVIEW_ROOT = previewPaths.currentRoot(PATHS);
 const PREVIEW_ROOT_FILE = resolve(PROBE, "preset_preview_root.txt");
 

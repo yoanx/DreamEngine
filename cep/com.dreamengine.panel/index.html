@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-card-style="below">
 <head>
   <meta charset="utf-8"/>
   <meta http-equiv="Content-Security-Policy"
@@ -343,10 +343,14 @@
 
   <footer class="statusbar">
     <span id="statusText" title="" data-i18n="status.ready">准备扫描</span>
-    <span class="size-slider" id="sizeSliderWrap">
-      <label for="thumbSize" data-i18n="status.size">方块大小</label>
-      <input id="thumbSize" type="range" min="48" max="360" step="2" value="132"/>
-      <output id="thumbSizeValue">132</output>
+    <span class="size-stepper" id="sizeSliderWrap" role="group"
+          data-i18n-aria="status.columnsAria">
+      <button class="size-step-button" id="thumbSizeDown" type="button"
+              data-i18n-title="status.columnsDown" data-i18n-aria="status.columnsDown">−</button>
+      <span class="size-stepper-label" data-i18n="status.columns">每行</span>
+      <output id="thumbSizeValue">4</output>
+      <button class="size-step-button" id="thumbSizeUp" type="button"
+              data-i18n-title="status.columnsUp" data-i18n-aria="status.columnsUp">+</button>
     </span>
   </footer>
 

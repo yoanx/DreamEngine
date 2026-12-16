@@ -84,7 +84,6 @@ async function mergePresetPreviews(paths, options = {}) {
       continue;
     }
     if (limit && (merged + failed.length) >= limit) break;
-    if (limit && (merged + failed.length) >= limit) break;
     const label = item.matchName || item.name;
     try {
       const frameDir = path.dirname(files[0]);

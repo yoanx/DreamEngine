@@ -500,6 +500,10 @@ var AEV_MaterialsUI = (function () {
       card.className += " selected";
     }
     card.title = folder.path;
+    // 键盘可达：Enter 进入文件夹（等价双击），Space 选中（等价单击）。
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", folder.name);
 
     var preview = document.createElement("div");
     preview.className = "material-preview";
@@ -537,6 +541,20 @@ var AEV_MaterialsUI = (function () {
       state.selectedPath = "";
       render();
     });
+    card.addEventListener("keydown", function (event) {
+      if (event.target !== card) return;
+      if (event.key === "Enter" || event.keyCode === 13) {
+        event.preventDefault();
+        state.dir = folder.path;
+        state.selectedPath = "";
+        render();
+        return;
+      }
+      if (event.key === " " || event.key === "Spacebar" || event.keyCode === 32) {
+        event.preventDefault();
+        selectCard(folder.path);
+      }
+    });
     return card;
   }
 
@@ -548,6 +566,10 @@ var AEV_MaterialsUI = (function () {
       card.className += " selected";
     }
     card.title = item.path;
+    // 键盘可达：Enter 导入（等价双击），Space 选中（等价单击）。
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-label", item.name);
 
     var preview = document.createElement("div");
     preview.className = "material-preview";
@@ -730,6 +752,19 @@ var AEV_MaterialsUI = (function () {
         state.clickTimer = null;
       }
       importItem(item);
+    });
+    card.addEventListener("keydown", function (event) {
+      // 焦点在收藏按钮等子控件上时，让子控件自己处理键盘事件。
+      if (event.target !== card) return;
+      if (event.key === "Enter" || event.keyCode === 13) {
+        event.preventDefault();
+        importItem(item);
+        return;
+      }
+      if (event.key === " " || event.key === "Spacebar" || event.keyCode === 32) {
+        event.preventDefault();
+        selectCard(item.path);
+      }
     });
   }
 

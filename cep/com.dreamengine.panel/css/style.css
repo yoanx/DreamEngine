@@ -1247,14 +1247,11 @@ main {
   overscroll-behavior: contain;
 }
 
-/* 预览格尺寸由当前视图的滑块控制（--view-size）。
-   列宽用固定值而不是 1fr —— 1fr 会把列拉伸填满剩余宽度，
-   面板一变宽卡片就跟着变大，滑块形同虚设。
-   固定列宽下：格子大小只由滑块决定，面板比例只影响每行放几张。
+/* 预览格列数由底栏 +/- 按钮控制：JS 会写入 repeat(N, minmax(0, 1fr))，
+   N 列等分可用宽度，卡片始终铺满面板。--view-size 是 JS 按 N 反推的
+   实际卡片宽度，继续供字号自适应、compact 与素材预览高度使用。
 
-   效果/预设滑块范围固定 48–360px，素材页为 48–180px；JS 会在极窄面板下把
-   实际格子收敛到能放下的宽度并同步写回滑块，保证「标多少、格子就是多少」。
-   CSS 这边的 min() 只是最后一道兜底：极端窄面板下至少让预览可见。 */
+   这里的固定列宽只是 JS 执行前的兜底；min() 兜底用于极端窄面板。 */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--view-size, 132px));
@@ -1538,55 +1535,71 @@ main {
   color: var(--danger);
 }
 
-/* 右下角的预览格尺寸滑块。
+/* 右下角的每行卡片数 +/- 按钮。
    放在状态栏里而不是浮层上：面板窄的时候浮层会挡住内容。 */
-.size-slider {
+.size-stepper {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   white-space: nowrap;
 }
 
-.size-slider[hidden] {
+.size-stepper[hidden] {
   display: none;
 }
 
-.size-slider label {
+.size-stepper-label {
   color: var(--faint);
 }
 
-.size-slider input[type="range"] {
-  width: 72px;
-  accent-color: var(--accent);
+.size-step-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1;
   cursor: pointer;
 }
 
-.size-slider output {
-  min-width: 24px;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
+.size-step-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-/* 面板拖到很窄时，底栏按顺序舍弃次要信息（而不是把它们压成竖排）。
-   顺序：先省掉滑块标签 → 再缩滑块 → 再隐藏「显示 N」→ 最后隐藏整个滑块。 */
+.size-step-button:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.size-step-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.size-stepper output {
+  min-width: 16px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* 面板拖到很窄时，底栏先收紧间距；再窄就隐藏整个每行卡片数控件。 */
 @media (max-width: 620px) {
   .statusbar {
     gap: 8px;
     padding: 0 10px;
   }
-
-  .size-slider label {
-    display: none;
-  }
-
-  .size-slider input[type="range"] {
-    width: 56px;
-  }
 }
 
 @media (max-width: 360px) {
-  .size-slider {
+  .size-stepper {
     display: none;
   }
 }
@@ -1630,10 +1643,6 @@ main {
 
   .grid {
     gap: 8px;
-  }
-
-  .size-slider input[type="range"] {
-    width: 56px;
   }
 }
 
@@ -2269,6 +2278,209 @@ main {
 
 .material-card.missing {
   opacity: 0.52;
+}
+
+/* ============================================================
+ * 卡片文字叠加模式（Hub ui_prefs.json: cardStyle = "overlay"）
+ *
+ * 名称/分类压到缩略图底部，用黑色渐变保证深色、浅色主题下都可读。
+ * 只保留名称与分类/类型，插件点、未生成角标、素材计数等次要信息隐藏。
+ * ============================================================ */
+/* overlay 模式下卡片高度 = 缩略图正方形：名称/分类已叠在卡片内部，
+ * 不再像 below 模式那样给槽位预留文字高度，否则每行下方多出一截空白。
+ * 置 0 后槽位收缩到卡片实际高度；未挂载占位仍由 ::before 的 padding-top:100%
+ * 撑成正方形，与挂载后的卡片等高，挂载瞬间网格不跳动。 */
+:root[data-card-style="overlay"] .effect-slot,
+:root[data-card-style="overlay"] .preset-slot {
+  min-height: 0;
+}
+
+:root[data-card-style="overlay"] .effect-card,
+:root[data-card-style="overlay"] .preset-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+:root[data-card-style="overlay"] .effect-card .thumb,
+:root[data-card-style="overlay"] .preset-card .preset-thumb {
+  border-radius: 6px;
+}
+
+:root[data-card-style="overlay"] .effect-card .card-copy {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--card-text-pad);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.52) 42%,
+    rgba(0, 0, 0, 0.82) 100%
+  );
+  pointer-events: none;
+}
+
+:root[data-card-style="overlay"] .effect-card .card-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: #fff;
+  font-size: var(--card-font-main);
+  line-height: 1.2;
+}
+
+:root[data-card-style="overlay"] .effect-card .card-meta {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  margin-top: 0;
+  margin-left: var(--card-text-gap);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--card-font-meta);
+}
+
+:root[data-card-style="overlay"] .effect-card .plugin-dot {
+  display: none;
+}
+
+:root[data-card-style="overlay"] .effect-card .card-category {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-card-style="overlay"] .grid.compact .card-meta {
+  display: flex;
+}
+
+/* 叠加模式下底部留给文字，悬浮 + 按钮移到收藏按钮下方。 */
+:root[data-card-style="overlay"] .card-plus {
+  top: 32px;
+  bottom: auto;
+}
+
+:root[data-card-style="overlay"] .grid.compact .card-plus,
+:root[data-card-style="overlay"] .preset-grid.compact .card-plus {
+  top: 28px;
+  bottom: auto;
+}
+
+:root[data-card-style="overlay"] .preset-card {
+  gap: 0;
+  padding: 0;
+}
+
+:root[data-card-style="overlay"] .preset-card .preset-thumb {
+  margin-bottom: 0;
+}
+
+:root[data-card-style="overlay"] .preset-card .preset-badge {
+  display: none;
+}
+
+:root[data-card-style="overlay"] .preset-card::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: calc(var(--card-font-main) * 1.2 + var(--card-text-pad) * 2);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.52) 42%,
+    rgba(0, 0, 0, 0.82) 100%
+  );
+  pointer-events: none;
+}
+
+:root[data-card-style="overlay"] .preset-card .preset-name {
+  position: absolute;
+  z-index: 5;
+  bottom: var(--card-text-pad);
+  left: var(--card-text-pad);
+  width: 56%;
+  overflow: hidden;
+  color: #fff;
+  font-size: var(--card-font-main);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-card-style="overlay"] .preset-card .preset-category {
+  position: absolute;
+  z-index: 5;
+  right: var(--card-text-pad);
+  bottom: var(--card-text-pad);
+  width: 32%;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--card-font-meta);
+  line-height: 1.2;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-card-style="overlay"] .material-card .material-card-body {
+  position: absolute;
+  z-index: 4;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: var(--card-text-pad);
+  background: linear-gradient(
+    180deg,
+    transparent 0%,
+    rgba(0, 0, 0, 0.52) 42%,
+    rgba(0, 0, 0, 0.82) 100%
+  );
+}
+
+:root[data-card-style="overlay"] .material-card .material-file-row,
+:root[data-card-style="overlay"] .material-card .material-folder-row {
+  display: flex;
+  align-items: center;
+  gap: var(--card-text-gap);
+  min-width: 0;
+}
+
+:root[data-card-style="overlay"] .material-card .material-file-stem,
+:root[data-card-style="overlay"] .material-card .material-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: #fff;
+  font-size: var(--card-font-main);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-card-style="overlay"] .material-card .material-file-ext {
+  flex: 0 0 auto;
+  max-width: 34%;
+  overflow: hidden;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--card-font-meta);
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-card-style="overlay"] .material-card .material-folder-count,
+:root[data-card-style="overlay"] .material-card .material-kind {
+  display: none;
 }
 
 @media (max-width: 760px) {
@@ -3093,7 +3305,7 @@ main {
 .no-flex-gap .category-main > * + * { margin-left: 6px; }
 .no-flex-gap .card-meta > * + * { margin-left: var(--card-text-gap); }
 .no-flex-gap .statusbar > * + * { margin-left: 10px; }
-.no-flex-gap .size-slider > * + * { margin-left: 6px; }
+.no-flex-gap .size-stepper > * + * { margin-left: 4px; }
 .no-flex-gap .materials-head > * + * { margin-left: 12px; }
 .no-flex-gap .materials-head-actions > * + * { margin-left: 2px; }
 .no-flex-gap .material-breadcrumb > * + * { margin-left: 4px; }

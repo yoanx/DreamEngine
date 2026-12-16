@@ -2,7 +2,7 @@
  * presets.js —— 预设库的读写（唯一入口）
  *
  * 三个必须与现有代码对齐的点：
- *   1. 库目录 = <我的文档>/DreamEngine/presets（store.jsx 的 folderAt("presets")）
+ *   1. 库目录默认是 <我的文档>/DreamEngine/presets，可由 preset_settings.json 覆盖
  *   2. 重名规则 = base_1.ffx、base_2.ffx
  *   3. 「是否已有预览」查两份索引：面板生成的 preset_manifest.json
  *      与离线通道的 preset_plugin_manifest.json
@@ -248,9 +248,9 @@ function list(paths) {
   /* 分类以真实文件夹为准；空文件夹也保留，创建后立即可见。 */
   folders.sort((a, b) => a.localeCompare(b, "zh"));
 
-  /* 直接文件系统操作后，失效收藏在扫描时清理。 */
-  presetCategories.pruneFavorites(paths, items.map((item) => item.path));
-  if (catalog) customPreviews.cleanup(paths, items.map((item) => item.path));
+  /* presets:list 是读接口：不在这里写收藏表，也不删除自定义预览文件。
+     删除预设时由主进程显式清理（见 presets:delete），避免只读目录/瞬时 stat
+     失败导致收藏或自定义预览被静默清掉。 */
 
   return {
     folder: paths.presets,
@@ -679,7 +679,9 @@ function clearPreview(target, paths) {
   removeRows(paths.entries, key, 1);
   removeRows(path.join(paths.probe, "preset_plugin_blacklist.tsv"), key, 0);
   removeBlacklistJson(path.join(paths.dataDir, "preset_plugin_blacklist.json"), key);
-  return { ok: true, removed: removedItems.length, deleted };
+  /* 上传过自定义预览的预设：只清索引/帧文件不够，自定义预览会把条目重新标成已生成 */
+  const customRemoved = customPreviews.remove(paths, full).removed;
+  return { ok: true, removed: removedItems.length, deleted, customRemoved };
 }
 
 module.exports = {

@@ -23,8 +23,8 @@ contextBridge.exposeInMainWorld("hub", {
   syncAePresets: (options) => ipcRenderer.invoke("presets:sync", options),
   /* 预设「WebP 动画文件」模式：渲染完成后把帧序列合并成单文件 */
   mergePresetAnimation: (options) => ipcRenderer.invoke("presets:mergeAnimation", options),
-  pickPresets: () => ipcRenderer.invoke("presets:pick"),
-  importPaths: (files) => ipcRenderer.invoke("presets:importPaths", files),
+  pickPresets: (options) => ipcRenderer.invoke("presets:pick", options),
+  importPaths: (files, category) => ipcRenderer.invoke("presets:importPaths", files, category),
   deletePreset: (target) => ipcRenderer.invoke("presets:delete", target),
   importPresetPackage: () => ipcRenderer.invoke("presets:packageImport"),
   exportPresetPackage: (options) => ipcRenderer.invoke("presets:packageExport", options),
@@ -44,11 +44,14 @@ contextBridge.exposeInMainWorld("hub", {
   reveal: (target) => ipcRenderer.invoke("shell:reveal", target),
   choosePreviewRoot: () => ipcRenderer.invoke("preview-root:choose"),
   resetPreviewRoot: () => ipcRenderer.invoke("preview-root:reset"),
+  choosePresetRoot: () => ipcRenderer.invoke("preset-root:choose"),
+  resetPresetRoot: () => ipcRenderer.invoke("preset-root:reset"),
   openEffectParamsDir: () => ipcRenderer.invoke("settings:openEffectParams"),
   /* 面板界面偏好：面板没有设置页，语言在这里统一改 */
   readUiPrefs: () => ipcRenderer.invoke("ui-prefs:read"),
   setPanelLanguage: (lang) => ipcRenderer.invoke("ui-prefs:setPanelLang", lang),
   setTheme: (theme) => ipcRenderer.invoke("ui-prefs:setTheme", theme),
+  setCardStyle: (cardStyle) => ipcRenderer.invoke("ui-prefs:setCardStyle", cardStyle),
   listBackgrounds: () => ipcRenderer.invoke("backgrounds:list"),
   addBackground: () => ipcRenderer.invoke("backgrounds:add"),
 
