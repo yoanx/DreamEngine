@@ -1430,6 +1430,29 @@ test("内容滚动区共用细滚动条，不露出系统大滚动条", () => {
   assert.doesNotMatch(css, /\.settings-scroll/);
 });
 
+test("最近使用是独立分类：效果视图与普通分类单选互斥", () => {
+  const library = read("cep/com.dreamengine.panel/js/library.js");
+  // 点「最近使用」：选中它并清掉分类筛选；再点一次保持选中，不是开关
+  assert.match(library, /state\.recentEffectsOnly = true;\s*state\.category = "";/);
+  assert.doesNotMatch(library, /state\.recentEffectsOnly = !state\.recentEffectsOnly/);
+  // 点普通分类：取消最近使用；收藏行的独立开关行为不变
+  assert.match(library, /state\.category = key;\s*state\.recentEffectsOnly = false;/);
+  assert.match(library, /if \(favoriteRow\) state\.effectFavoritesOnly = !state\.effectFavoritesOnly;/);
+  // 「全部分类」的 active 不能和最近使用同时成立
+  assert.match(library, /!state\.category && !state\.recentEffectsOnly/);
+});
+
+test("最近使用是独立分类：预设视图与普通分类单选互斥", () => {
+  const library = read("cep/com.dreamengine.panel/js/library.js");
+  // 点「最近使用」：选中它、分类固定为 all；再点一次保持选中
+  assert.match(library, /state\.presetRecentOnly = true;\s*state\.presetCategory = "all";/);
+  assert.doesNotMatch(library, /state\.presetRecentOnly = !state\.presetRecentOnly/);
+  // 点其他分类（含文件夹行）：取消最近使用
+  assert.match(library, /state\.presetCategory = id;\s*state\.presetRecentOnly = false;/);
+  // 「全部」行 active：presetCategory 为 all 且不在最近使用
+  assert.match(library, /state\.presetCategory === id && !state\.presetRecentOnly/);
+});
+
 /* ---------- 运行 ---------- */
 
 let failed = 0;
