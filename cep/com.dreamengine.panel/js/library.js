@@ -35,8 +35,6 @@ var AEV_Library = (function () {
     presetOrganizer: { categories: [], assignments: {}, favorites: {} },
     presetEditorMode: "create",
     presetEditingId: "",
-    presetHoldTimer: null,
-    presetHoldTriggeredPath: "",
     presetClickPath: "",
     presetClickAt: 0,
     deletePresetPath: "",
@@ -1695,29 +1693,6 @@ var AEV_Library = (function () {
   }
 
   function bindPresetItem(button, item) {
-    button.addEventListener("pointerdown", function (event) {
-      if (item.external) return;
-      if (event.button !== undefined && event.button !== 0) return;
-      if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
-        return;
-      }
-      startPresetHold(item);
-    });
-    button.addEventListener("pointerup", cancelPresetHold);
-    button.addEventListener("pointerleave", cancelPresetHold);
-    button.addEventListener("pointercancel", cancelPresetHold);
-    button.addEventListener("click", function (event) {
-      if (state.presetHoldTriggeredPath === item.path) {
-        state.presetHoldTriggeredPath = "";
-        event.preventDefault();
-        return;
-      }
-      if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
-        return;
-      }
-    });
     button.addEventListener("dblclick", function (event) {
       if (event.target && event.target.closest &&
           event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
@@ -1745,21 +1720,6 @@ var AEV_Library = (function () {
     });
   }
 
-  function startPresetHold(item) {
-    cancelPresetHold();
-    state.presetHoldTimer = setTimeout(function () {
-      state.presetHoldTimer = null;
-      state.presetHoldTriggeredPath = item.path;
-      openDeletePreset(item);
-    }, 650);
-  }
-
-  function cancelPresetHold() {
-    if (!state.presetHoldTimer) return;
-    clearTimeout(state.presetHoldTimer);
-    state.presetHoldTimer = null;
-  }
-
   function openDeletePreset(item) {
     var dialog = byId("presetDeleteDialog");
     var text = byId("presetDeleteText");
@@ -1773,10 +1733,8 @@ var AEV_Library = (function () {
   }
 
   function closeDeletePreset() {
-    cancelPresetHold();
     state.deletePresetPath = "";
     state.deletePresetName = "";
-    state.presetHoldTriggeredPath = "";
     var dialog = byId("presetDeleteDialog");
     if (dialog) dialog.hidden = true;
   }

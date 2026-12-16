@@ -388,7 +388,7 @@ test("AE 面板没有添加预设入口、拖放入库和底部提示", () => {
   assert.doesNotMatch(code, /addEventListener\("drop", onPresetDrop\)/);
 });
 
-test("AE 预设长按删除只允许操作预设库内的 .ffx", () => {
+test("AE 预设删除只允许操作预设库内的 .ffx", () => {
   const root = "C:/Docs/DreamEngine/presets";
   const files = new Set([
     "c:/docs/dreamengine/presets/inside.ffx",
@@ -429,8 +429,7 @@ test("AE 预设长按删除只允许操作预设库内的 .ffx", () => {
   const css = read("cep/com.dreamengine.panel/css/style.css");
   assert.match(html, /id="presetDeleteDialog"/);
   assert.match(html, /id="presetDeleteConfirm"/);
-  assert.match(lib, /function startPresetHold\(/);
-  assert.match(lib, /setTimeout\(function \(\) \{[\s\S]*?\}, 650\)/);
+  assert.doesNotMatch(lib, /presetHold|startPresetHold|cancelPresetHold/);
   assert.match(lib, /AEV_Presets\.deleteJson\(/);
   assert.match(css, /\.preset-delete-dialog\s*\{[^}]*position:\s*fixed/s);
 });
