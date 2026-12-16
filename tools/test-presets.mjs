@@ -37,6 +37,26 @@ function loadPresets() {
   return ctx.AEV_Presets;
 }
 
+/* preset_preview.jsx 顶层同样只定义函数；presetInfo 只读 File，
+   用内存里的 .ffx 二进制片段即可验证识别逻辑，不需要 AE。 */
+function loadPresetPreview(files) {
+  const contents = files || {};
+  class FileMock {
+    constructor(path) {
+      this.fsName = String(path || "").replace(/\\/g, "/");
+      this.name = this.fsName.split("/").pop();
+      this.exists = Object.prototype.hasOwnProperty.call(contents, this.fsName);
+      this.encoding = "";
+    }
+    open() { return this.exists; }
+    read() { return this.exists ? contents[this.fsName] : ""; }
+    close() {}
+  }
+  const ctx = vm.createContext({ File: FileMock });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"), ctx);
+  return ctx.AEV_PresetPreview;
+}
+
 test(".ffx 判定只看后缀", () => {
   const p = loadPresets();
   assert.equal(p.isPresetFile("夜视.ffx"), true);
@@ -494,6 +514,93 @@ test("文字预设按 1920x1080 舞台应用后重新居中，并识别表达式
   assert.match(src, /function addWaveformStage/);
   assert.match(src, /stageKind === "audio"/);
   assert.match(src, /expressionCount > 0/);
+});
+
+test("文字预设按 .ffx 内容识别，放在 User Presets 或任意分类都能走文字舞台", () => {
+  // 真实 .ffx 里属性树名是 ASCII 明文：带效果的文字预设同时含
+  // ADBE Effect Parade 与 ADBE Text Properties/Animators。
+  const textWithFx = "RIFX FaFXhead ADBE Effect Parade ADBE Gaussian Blur " +
+    "ADBE Text Properties ADBE Text Animators ADBE Text Selector";
+  const textOnly = "RIFX FaFXhead ADBE Text Properties ADBE Text Animators";
+  const visualFx = "RIFX FaFXhead ADBE Effect Parade ADBE Gaussian Blur ADBE Transform Group";
+  const userRoot = "C:/Users/me/Documents/Adobe/After Effects 2026/User Presets";
+  const installRoot = "C:/Program Files/Adobe/Adobe After Effects 2026/Support Files/Presets";
+  const libraryRoot = "C:/Users/me/Documents/DreamEngine/presets";
+  const files = {
+    [userRoot + "/发光文字.ffx"]: textWithFx,
+    [userRoot + "/文字/流光.ffx"]: textWithFx,
+    [installRoot + "/Legacy/声纳.ffx"]: textWithFx,
+    [libraryRoot + "/下载的文字包/文字/闪烁.ffx"]: textWithFx,
+    [libraryRoot + "/文字/纯文字.ffx"]: textOnly,
+    [libraryRoot + "/我的效果/模糊.ffx"]: visualFx,
+    [libraryRoot + "/Shapes/圆形.ffx"]: "RIFX ADBE Root Vectors Group ADBE Vector Shape",
+  };
+  const pp = loadPresetPreview(files);
+
+  // 带效果的文字预设：旧逻辑 textOnly=false 且分类不是 text，会被当成视觉预设
+  // 落到默认图片上，只加上效果、文字动画被静默丢弃 —— 预览全是同一张图。
+  const userText = pp.presetInfo(userRoot + "/发光文字.ffx");
+  assert.equal(userText.hasText, true);
+  assert.equal(userText.hasEffects, true);
+  assert.equal(userText.textOnly, false);
+  assert.equal(userText.stageKind, "text");
+
+  const nestedUserText = pp.presetInfo(userRoot + "/文字/流光.ffx");
+  assert.equal(nestedUserText.category, "文字");
+  assert.equal(nestedUserText.stageKind, "text");
+
+  // AE 安装目录 Legacy 里带效果的文字预设
+  const legacy = pp.presetInfo(installRoot + "/Legacy/声纳.ffx");
+  assert.equal(legacy.stageKind, "text");
+
+  // DreamEngine 预设库任意分类（不叫 text）里的文字预设
+  const downloaded = pp.presetInfo(libraryRoot + "/下载的文字包/文字/闪烁.ffx");
+  assert.equal(downloaded.stageKind, "text");
+
+  // 纯文字预设仍标记 textOnly，用于只搭纯色底
+  const pure = pp.presetInfo(libraryRoot + "/文字/纯文字.ffx");
+  assert.equal(pure.textOnly, true);
+  assert.equal(pure.stageKind, "text");
+
+  // 真正的视觉预设不能被硬套文字舞台
+  const visual = pp.presetInfo(libraryRoot + "/我的效果/模糊.ffx");
+  assert.equal(visual.hasText, false);
+  assert.equal(visual.stageKind, "visual");
+  const shape = pp.presetInfo(libraryRoot + "/Shapes/圆形.ffx");
+  assert.equal(shape.stageKind, "shape");
+
+  // 读不到文件时保持旧的分类兜底
+  const missing = pp.presetInfo(libraryRoot + "/不存在.ffx");
+  assert.equal(missing.known, false);
+  assert.equal(missing.stageKind, "visual");
+
+  assert.equal(pp.presetStageKind("", false, "C:/x/y.ffx", true), "text");
+  assert.equal(pp.presetStageKind("Text", false, "C:/x/y.ffx", false), "text");
+  assert.equal(pp.presetStageKind("文字", false, "C:/x/y.ffx", false), "text");
+  assert.equal(pp.presetStageKind("Sound Effects", false, "C:/x/y.ffx", false), "audio");
+  assert.equal(pp.presetStageKind("Transitions - Wipes", false, "C:/x/y.ffx", false), "transition");
+});
+
+test("路径分类同时认 Presets / User Presets / 预设库 presets 根目录", () => {
+  const pp = loadPresetPreview({});
+  assert.equal(pp.presetCategory("C:/Program Files/Adobe/Adobe After Effects 2026/Support Files/Presets/Text/3D Text/x.ffx"), "Text");
+  assert.equal(pp.presetCategory("C:/Users/me/Documents/Adobe/After Effects 2026/User Presets/文字/x.ffx"), "文字");
+  assert.equal(pp.presetCategory("C:/Users/me/Documents/Adobe/After Effects 2026/User Presets/x.ffx"), "");
+  assert.equal(pp.presetCategory("C:/Users/me/Documents/DreamEngine/presets/下载/x.ffx"), "下载");
+  assert.equal(pp.presetCategory("D:/work/presets/旧库/presets/Shapes/x.ffx"), "Shapes");
+});
+
+test("文字预设只搭纯色底，文字舞台失败时回退视觉目标", () => {
+  const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
+  // 文字舞台自带示例文字，背景不能再叠 AEV_Assets 的文字素材（会出现两套文字）。
+  assert.match(src, /stageKind === "text" \? true : preset\.textOnly/);
+  assert.match(src, /effectiveBackground = "text"/);
+  // 文字舞台落不上时不能直接判 no_effect，换默认图片按视觉预设重试一次。
+  assert.match(src, /function tryApplyOnVisualFallback\(/);
+  assert.match(src, /if \(!applied\) applied = tryApplyOnVisualFallback\(\);/);
+  assert.match(src, /textFallback:photo/);
+  // 纯色底不透明且图片被移到底层，回退前必须先移除纯色底，否则预览仍是同一张纯色图。
+  assert.match(src, /bgLayer\.remove\(\)/);
 });
 
 test("转场和 Image 舞台使用默认渲染图，转场先创建双图层再落前景", () => {
