@@ -15,6 +15,7 @@ const previewPaths = require("./preview_paths");
 const previewNames = require("./preview_names");
 const presetCategories = require("./preset_categories");
 const customPreviews = require("./custom_previews");
+const presetStale = require("./preset_stale");
 
 /** 统一成小写正斜杠路径做比较：Windows 下大小写与分隔符都会变 */
 function norm(p) {
@@ -72,13 +73,36 @@ function readIndex(file) {
   return map;
 }
 
+/**
+ * 现场重渲过的文字预设条目优先于其它索引里的旧条目。
+ *
+ * bundled 包是打包时渲好的快照；修复前渲的文字预设 background 记成 photo，
+ * 用户重渲后新条目写在 preset_plugin_manifest 里（background=text）。若仍让
+ * bundled 无条件覆盖，这些条目会永远被判「过期」，每轮都重渲。
+ * 只在 incoming 明确记了非 text 背景、previous 记了 text 时保留 previous，
+ * 其余情况保持原有「完整 bundled 包覆盖旧离线索引」的规则。
+ */
+function keepFreshTextEntry(previous, incoming) {
+  if (!previous || !incoming) return false;
+  const fresh = presetStale.backgroundValue(previous.background);
+  const stale = presetStale.backgroundValue(incoming.background);
+  return fresh === "text" && !!stale && stale !== "text";
+}
+
 /** 三份索引合并：旧离线索引 -> 完整 bundled 包 -> 面板现场索引 */
 function loadPreviewIndex(paths) {
   // 旧离线索引可能只有部分 PNG 帧；完整 bundled 包必须覆盖它。
   // 面板现场生成的 preset_manifest 最后加载，仍可覆盖 bundled。
   const merged = readIndex(paths.presetPluginManifest);
-  for (const [key, item] of readIndex(paths.bundledPresetManifest)) merged.set(key, item);
-  for (const [key, item] of readIndex(paths.presetManifest)) merged.set(key, item);
+  for (const [key, item] of readIndex(paths.bundledPresetManifest)) {
+    if (keepFreshTextEntry(merged.get(key), item)) continue;
+    merged.set(key, item);
+  }
+  for (const [key, item] of readIndex(paths.presetManifest)) {
+    /* 旧版面板索引同样可能记着修复前的照片舞台，不能让它盖掉刚重渲好的文字预览。 */
+    if (keepFreshTextEntry(merged.get(key), item)) continue;
+    merged.set(key, item);
+  }
   return merged;
 }
 
@@ -149,6 +173,9 @@ function list(paths) {
       (extra && extra.sourceKind === "install"
         ? defaultByName.get(name.toLowerCase())
         : undefined);
+    /* 修复前渲的文字预设预览（background 非 text）视同未渲染：
+       交给渲染流程重新生成，UI 也显示成待渲染。 */
+    const stale = !!hit && presetStale.isStalePreview(hit, full);
     const frameSrc = hit
       ? hit.frameSrc || String(hit.src || "").replace(/_0000\.(png|webp)$/i, "_%04d.$1")
       : "";
@@ -166,8 +193,12 @@ function list(paths) {
       name,
       size: stat.size,
       mtime: stat.mtimeMs,
-      rendered: !!hit,
+      rendered: !!hit && !stale,
       renderable: true,
+      /* 预览过期：索引里记的背景说明当时按视觉舞台渲的，但 .ffx 其实是文字预设。
+         rendered 同时置 false，让 Hub 的渲染流程按「待渲染」处理。 */
+      stale,
+      background: hit ? String(hit.background || "") : "",
       frames: hit ? hit.frames || 1 : 0,
       animated: hit ? !!hit.animated : false,
       duration: hit ? Number(hit.duration) || 0 : 0,
@@ -191,7 +222,11 @@ function list(paths) {
       ...extra,
     };
     const custom = customPreviews.resolve(paths, full);
-    if (custom) Object.assign(item, custom);
+    if (custom) {
+      Object.assign(item, custom);
+      /* 用户上传的自定义预览代表本人意愿，不再当作过期自动预览。 */
+      item.stale = false;
+    }
     items.push(item);
   };
 

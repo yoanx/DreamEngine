@@ -307,7 +307,9 @@ function showInspector(kind, item) {
       ? (item.external ? (item.source || "AE 外部预设") : (localPresetFolder(item) || "未分类"))
       : [item.plugin, effectCategoryLabel(item)].filter(Boolean).join(" · ");
   $("inspectorStatus").textContent =
-    kind === "preset" ? (item.rendered ? "已渲染" : "待渲染") : effectStatusLabel(item);
+    kind === "preset"
+      ? (item.stale ? "预览过期，待重渲" : item.rendered ? "已渲染" : "待渲染")
+      : effectStatusLabel(item);
   $("inspectorFormat").textContent = String(item.format || (preview ? "WebP" : "—"));
   $("inspectorSize").textContent = kind === "preset" && item.size ? formatSize(item.size) : "—";
   $("inspectorDetail").textContent =
@@ -1274,7 +1276,9 @@ function renderPresets() {
     } else {
       const ph = document.createElement("div");
       ph.className = "placeholder";
-      ph.textContent = item.external ? "AE 预设 · 待渲染" : "待渲染";
+      ph.textContent = item.stale
+        ? "预览过期 · 待重渲"
+        : item.external ? "AE 预设 · 待渲染" : "待渲染";
       thumb.appendChild(ph);
     }
     bindPresetSelectCheckbox(thumb, item);
@@ -1723,6 +1727,7 @@ async function renderSelectedPresets() {
       name: item.name || presetPath.split(/[\\/]/).pop() || presetPath,
       meta: [item.external ? "AE 预设" : "我的预设", item.rendered ? "已生成" : "未生成"].join(" · "),
       status: item.rendered ? "rendered" : "pending",
+      stale: !!item.stale,
       presetPath,
       fps: Number(item.fps) || 0,
       cellSize: Number(item.cellSize) || 720,
