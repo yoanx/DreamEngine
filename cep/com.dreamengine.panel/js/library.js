@@ -722,7 +722,7 @@ var AEV_Library = (function () {
     );
     list.appendChild(recentCategoryButton(recentCount));
     list.appendChild(
-      categoryButton("", state.lang === "zh" ? "全部分类" : "All categories", total, !state.category, false)
+      categoryButton("", state.lang === "zh" ? "全部分类" : "All categories", total, !state.category && !state.recentEffectsOnly, false)
     );
 
     for (var i = 0; i < order.length; i++) {
@@ -753,9 +753,9 @@ var AEV_Library = (function () {
     button.appendChild(textSpan("category-label", L("recent.filter")));
     button.appendChild(textSpan("category-count", String(count)));
     button.addEventListener("click", function () {
-      state.recentEffectsOnly = !state.recentEffectsOnly;
-      // 最近使用是跨分类筛选：打开时回到「全部分类」，避免被当前分类吃掉。
-      if (state.recentEffectsOnly) state.category = "";
+      // 最近使用是一个独立分类：与普通分类单选互斥，再点一次保持选中。
+      state.recentEffectsOnly = true;
+      state.category = "";
       render();
     });
     li.appendChild(button);
@@ -782,7 +782,10 @@ var AEV_Library = (function () {
     button.appendChild(badge);
     button.addEventListener("click", function () {
       if (favoriteRow) state.effectFavoritesOnly = !state.effectFavoritesOnly;
-      else state.category = key;
+      else {
+        state.category = key;
+        state.recentEffectsOnly = false;
+      }
       render();
     });
     li.appendChild(button);
@@ -1999,6 +2002,7 @@ var AEV_Library = (function () {
     button.appendChild(textSpan("category-count", String(count)));
     button.addEventListener("click", function () {
       state.presetCategory = id;
+      state.presetRecentOnly = false;
       renderPresetList();
     });
     if (category) {
@@ -2019,7 +2023,7 @@ var AEV_Library = (function () {
     button.className = "category-item" +
       (favoriteRow ? " favorite-category" : "") +
       (recentRow ? " recent-category" : "") +
-      ((favoriteRow ? state.presetFavoritesOnly : recentRow ? state.presetRecentOnly : state.presetCategory === id) ? " active" : "");
+      ((favoriteRow ? state.presetFavoritesOnly : recentRow ? state.presetRecentOnly : state.presetCategory === id && !state.presetRecentOnly) ? " active" : "");
     button.appendChild(textSpan("category-label", label));
     button.appendChild(textSpan("category-count", String(count)));
     button.addEventListener("click", function () {
@@ -2027,11 +2031,12 @@ var AEV_Library = (function () {
         state.presetFavoritesOnly = !state.presetFavoritesOnly;
         state.presetCategory = "all";
       } else if (recentRow) {
-        state.presetRecentOnly = !state.presetRecentOnly;
-        // 同效果视图：打开最近筛选时把分类重置为全部。
-        if (state.presetRecentOnly) state.presetCategory = "all";
+        // 最近使用是一个独立分类：与其他分类单选互斥，再点一次保持选中。
+        state.presetRecentOnly = true;
+        state.presetCategory = "all";
       } else {
         state.presetCategory = id;
+        state.presetRecentOnly = false;
       }
       renderPresetList();
     });
