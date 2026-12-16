@@ -16,5 +16,5 @@ test("效果和预设卡片整卡点击即可切换选中状态", () => {
   assert.match(app, /card\.setAttribute\("aria-pressed"/);
   assert.match(app, /function togglePresetSelected/);
   assert.match(app, /togglePresetSelected\(item\)/);
-  assert.match(app, /presetHoldTriggeredPath/);
+  assert.doesNotMatch(app, /presetHold|bindPresetLongPress/);
 });

@@ -38,7 +38,6 @@ const state = {
   effectHoverStop: null,
   presetSelection: new Map(),
   presetMarquee: null,
-  presetHoldTimer: null,
   presetHoverStop: null,
   presetDeletePath: "",
   presetDeletePaths: [],
@@ -684,10 +683,6 @@ function bindFavoriteButton(thumb, item) {
   button.title = active ? "取消收藏" : "收藏";
   button.innerHTML =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l2.6 5.3 5.9.9-4.2 4.1 1 5.8-5.3-2.8-5.3 2.8 1-5.8-4.2-4.1 5.9-.9z"/></svg>';
-  button.addEventListener("pointerdown", (event) => {
-    event.stopPropagation();
-    cancelPresetHold();
-  });
   button.addEventListener("click", async (event) => {
     event.stopPropagation();
     await togglePresetFavorite(item);
@@ -781,9 +776,6 @@ function bindCategoryButton(thumb, item) {
     openCategoryMenu(item, rect.left, rect.bottom + 4);
   });
   button.addEventListener("dblclick", (event) => event.stopPropagation());
-  /* 长按删除的计时器挂在卡片上：分类按钮必须拦住 pointerdown，
-     否则按住稍久（触控板很容易超过 650ms）会弹出删除确认框。 */
-  button.addEventListener("pointerdown", (event) => event.stopPropagation());
   thumb.appendChild(button);
 }
 
@@ -1316,7 +1308,6 @@ function renderPresets() {
     body.appendChild(category);
     card.appendChild(thumb);
     card.appendChild(body);
-    if (!item.external) bindPresetLongPress(card, item);
     card.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       openPresetContextMenu(item, event.clientX, event.clientY);
@@ -1324,10 +1315,6 @@ function renderPresets() {
     card.addEventListener("click", (event) => {
       const target = event.target;
       if (target && target.closest && target.closest("button, label, input, a")) return;
-      if (state.presetHoldTriggeredPath === item.path) {
-        state.presetHoldTriggeredPath = "";
-        return;
-      }
       togglePresetSelected(item);
       showInspector("preset", item);
     });
@@ -1457,7 +1444,6 @@ function bindPresetSelectCheckbox(thumb, item) {
 
   const swallow = (event) => {
     event.stopPropagation();
-    cancelPresetHold();
   };
   label.addEventListener("pointerdown", swallow);
   label.addEventListener("click", swallow);
@@ -1589,7 +1575,6 @@ function bindPresetMarquee(grid) {
     if (target && target.closest(".card, button, input, label, a")) return;
 
     event.preventDefault();
-    cancelPresetHold();
     const gridRect = grid.getBoundingClientRect();
     /* 起点记 client 坐标：pointermove 时网格即使轻微位移，选框也不会和按下点脱节。 */
     const startClientX = event.clientX;
@@ -1804,28 +1789,6 @@ async function syncAePresets(force) {
   }
 }
 
-function bindPresetLongPress(card, item) {
-  if (item.external) return;
-  card.addEventListener("pointerdown", (event) => {
-    if (event.button !== undefined && event.button !== 0) return;
-    cancelPresetHold();
-    state.presetHoldTimer = setTimeout(() => {
-      state.presetHoldTimer = null;
-      state.presetHoldTriggeredPath = item.path;
-      openPresetDelete(item);
-    }, 650);
-  });
-  card.addEventListener("pointerup", cancelPresetHold);
-  card.addEventListener("pointerleave", cancelPresetHold);
-  card.addEventListener("pointercancel", cancelPresetHold);
-}
-
-function cancelPresetHold() {
-  if (!state.presetHoldTimer) return;
-  clearTimeout(state.presetHoldTimer);
-  state.presetHoldTimer = null;
-}
-
 function openPresetDelete(item) {
   if (item.external) {
     setStatus("AE 外部预设不能从预设库删除，请到 AE 预设目录中管理", true);
@@ -1843,12 +1806,9 @@ function openPresetDelete(item) {
 }
 
 function closePresetDelete() {
-  cancelPresetHold();
   state.presetDeletePath = "";
   state.presetDeletePaths = [];
   state.presetDeleteName = "";
-  /* 长按触发删除后取消时也要清掉标记，否则下一次点击会被当作“忽略这次点击”吞掉 */
-  state.presetHoldTriggeredPath = "";
   $("presetDeleteDialog").hidden = true;
 }
 
