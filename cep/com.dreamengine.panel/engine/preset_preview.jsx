@@ -1257,6 +1257,24 @@ var AEV_PresetPreview = (function () {
             for (i = 0; i < rawFiles.length; i++) {
                 try { if (rawFiles[i].exists) rawFiles[i].remove(); } catch (eT3) {}
             }
+            // 内置 photo 背景与自定义背景都会导入 footage（getFresh -> buildImportedPhoto）。
+            // 临时合成已经删掉，这些 footage 不再被引用；不在这里清的话，
+            // 一条预设至少留下一个 FootageItem，整轮渲染时 AE 工程与内存一起涨。
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.disposeTemporary) {
+                    AEV_Assets.disposeTemporary();
+                }
+            } catch (eTemp) {}
+            // 专用离线实例逐条渲染时会连续跑几百条；每条结束后清一次 AE
+            // 内存缓存，避免 AfterFX.exe 的图像缓存随条数累积。面板里
+            // （没有 targetComp）不调用，绝不能动用户自己的缓存。
+            if (opts.targetComp) {
+                try {
+                    if (typeof AEV_Assets !== "undefined" && AEV_Assets.purgeCaches) {
+                        AEV_Assets.purgeCaches();
+                    }
+                } catch (ePurge) {}
+            }
         }
     }
 
