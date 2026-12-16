@@ -195,6 +195,22 @@ var AEV_PresetPreview = (function () {
     }
 
     /**
+     * 随包模板用的 `_HIDDEN Legacy PNG Sequence` 自带 Post-Render Action=Import：
+     * AE 渲完会把刚写出的 PNG 序列重新导入工程。每渲一条预设就多一份素材，
+     * 插件预设批量渲染几百条后工程越滚越大；而且重新导入要创建 PNGIO，
+     * 部分 AE 版本/色彩配置下会弹「AEGP Plugin PNGIO Support: unable to create PNGIO」。
+     * 预览只需要 PNG 落盘，显式把后处理动作关掉（setSettings 只改传入的字段）。
+     */
+    function disablePostRenderImport(outputModule) {
+        if (!outputModule || !outputModule.getSettings || !outputModule.setSettings) return;
+        try {
+            var settings = outputModule.getSettings();
+            if (settings && String(settings["Post-Render Action"] || "") === "None") return;
+            outputModule.setSettings({ "Post-Render Action": "None" });
+        } catch (eSet) {}
+    }
+
+    /**
      * 遍历合成里的真实图层，并递归进入预合成。
      * 预设现在作用在内置背景自身的文字/纯色/形状层上，
      * 顶层快照必须能看到这些子层产生的效果和关键帧。
@@ -1172,6 +1188,9 @@ var AEV_PresetPreview = (function () {
                 var template = applyPngTemplate(outputModule);
                 if (!template) return result("error", [["reason", "no_png_template"]]);
             }
+            // 模板（尤其 _HIDDEN Legacy PNG Sequence）默认会 Import 渲出的 PNG 序列，
+            // 必须关掉：否则每渲一条都往工程里塞素材，还会触发 PNGIO 报错。
+            disablePostRenderImport(outputModule);
             // 模板队列可能处于 DONE；必须先 requeue，DONE 状态禁止改 file。
             queueItem.render = true;
             outputModule.file = new File(folder.fsName + "/" + rawBase + "_[####].png");
@@ -1196,6 +1215,7 @@ var AEV_PresetPreview = (function () {
                     var retryTemplate = applyPngTemplate(retryOutputModule);
                     if (!retryTemplate) return result("error", [["reason", "no_png_template"]]);
                 }
+                disablePostRenderImport(retryOutputModule);
                 queueItem.render = true;
                 retryOutputModule.file = new File(folder.fsName + "/" + rawBase + "_[####].png");
                 queueItem.timeSpanStart = renderStart;
