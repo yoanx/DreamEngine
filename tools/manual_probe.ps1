@@ -151,16 +151,8 @@ try {
   exit 1
 }
 
-# AE may show its Crash Repair Options dialog before running -r. Its default
-# button is Continue; activate the dedicated AE process and press Enter.
-try {
-  $shell = New-Object -ComObject WScript.Shell
-  for ($i = 0; $i -lt 8; $i++) {
-    if ($proc.HasExited) { break }
-    if ($shell.AppActivate($proc.Id)) { $shell.SendKeys("{ENTER}") }
-    Start-Sleep -Milliseconds 800
-  }
-} catch {}
+# AE 的「崩溃修复选项」对话框由 Hub 的 ae_crash_guard.ps1 识别并处理；
+# 这里不再通过 WScript.Shell 盲发 Enter（避免模拟按键与无差别按键的风险）。
 
 while (-not $proc.HasExited) {
   Start-Sleep -Milliseconds 500

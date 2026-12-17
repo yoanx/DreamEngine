@@ -288,17 +288,27 @@ function Get-AERunning {
   return (@(Get-Process -Name AfterFX -ErrorAction SilentlyContinue).Count -gt 0)
 }
 function Stop-AEProcess {
-  param([int]$GraceSeconds = 12)
-  if (-not (Get-AERunning)) { return }
+  param([System.Diagnostics.Process]$Process, [int]$GraceSeconds = 12)
+  if (-not $Process) { return }
   if ($GraceSeconds -gt 0) {
     for ($i = 0; $i -lt $GraceSeconds; $i++) {
+      try { $Process.Refresh() } catch { return }
+      if ($Process.HasExited) { return }
       Start-Sleep -Seconds 1
-      if (-not (Get-AERunning)) { return }
     }
   }
-  # 能走到这里说明 AE 是本脚本启动的专用实例，用户 AE 在开始时已确认关闭。
-  Get-Process -Name AfterFX -ErrorAction SilentlyContinue | Stop-Process -Force
+  # 只结束本脚本启动的专用实例（含其子进程），不触碰其它 AfterFX.exe。
+  try {
+    $Process.Refresh()
+    if (-not $Process.HasExited) {
+      & taskkill /T /F /PID $Process.Id 2>$null | Out-Null
+    }
+  } catch {}
   Start-Sleep -Seconds 1
+  try {
+    $Process.Refresh()
+    if (-not $Process.HasExited) { Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue }
+  } catch {}
 }
 
 # ---------- 状态文件：Hub 程序靠它显示进度，不依赖控制台输出 ----------
@@ -940,7 +950,7 @@ Write-Utf8 $fpsPath ([string]$Fps)
 Write-Host ""
 if (Test-Path $forcePath) { Remove-Item $forcePath -Force -ErrorAction SilentlyContinue }
 # 部分插件预设会在结果写完后卡在退出阶段；专用实例必须有超时兜底。
-Stop-AEProcess -GraceSeconds 12
+Stop-AEProcess -Process $process -GraceSeconds 12
 Write-Host "完成：成功 $totalOk，失败 $totalFail" -ForegroundColor Green
 Write-Host "索引：$pluginIndexPath"
 Write-Host "日志：$logPath"

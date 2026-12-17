@@ -18,13 +18,13 @@ LangString DREAMENGINE_UNINSTALL_FAILED 1033 "DreamEngine was uninstalled, but s
   ${EndIf}
 
   DetailPrint "Installing DreamEngine CEP panel..."
-  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\install_dreamengine.ps1" -Source "$INSTDIR\resources\panel" -UpdateL1 -PanelLang "$R0" -Quiet'
+  nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$INSTDIR\resources\installer\install_dreamengine.ps1" -Source "$INSTDIR\resources\panel" -UpdateL1 -PanelLang "$R0" -Quiet'
   Pop $0
   ${If} $0 != 0
     MessageBox MB_ICONEXCLAMATION|MB_OK "$(DREAMENGINE_PANEL_FAILED)"
   ${Else}
     DetailPrint "Checking After Effects script file/network permission..."
-    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\check_ae_script_permission.ps1" -FailWhenDisabled -Quiet'
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$INSTDIR\resources\installer\check_ae_script_permission.ps1" -FailWhenDisabled -Quiet'
     Pop $1
     ${If} $1 == 2
       MessageBox MB_ICONEXCLAMATION|MB_OK "$(DREAMENGINE_AE_PERMISSION)"
@@ -36,7 +36,7 @@ LangString DREAMENGINE_UNINSTALL_FAILED 1033 "DreamEngine was uninstalled, but s
   # electron-builder 在升级时也会执行卸载器。只有真正卸载才清理用户数据。
   ${ifNot} ${isUpdated}
     DetailPrint "Removing DreamEngine panel and user data..."
-    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\resources\installer\uninstall_dreamengine.ps1" -Quiet'
+    nsExec::ExecToLog 'powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File "$INSTDIR\resources\installer\uninstall_dreamengine.ps1" -Quiet'
     Pop $0
     ${If} $0 != 0
       MessageBox MB_ICONEXCLAMATION|MB_OK "$(DREAMENGINE_UNINSTALL_FAILED)"

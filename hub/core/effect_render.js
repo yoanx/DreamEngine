@@ -46,7 +46,7 @@ class PluginEffectJob {
       return { ok: false, reason: "no_script", detail: this.script };
     }
 
-    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", this.script];
+    const args = ["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", this.script];
     // 注意：Windows 命令行会把空字符串参数吞掉，传 `-Ae "" -Probe ...` 会让
     // PowerShell 把 -Probe 当成 -Ae 的值 / 报 Missing argument。空值一律不传，
     // 交给 ps1 的默认值（自动选 AE、空背景）。

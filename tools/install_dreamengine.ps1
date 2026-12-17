@@ -8,8 +8,8 @@
 #   插件预览渲染结果清零 —— 本脚本改为「增量覆盖 + 用户数据保护」。
 #
 # 用法：
-#   全新安装   powershell -ExecutionPolicy Bypass -File .\install.ps1
-#   升级       powershell -ExecutionPolicy Bypass -File .\install.ps1
+#   全新安装   powershell -ExecutionPolicy RemoteSigned -File .\install.ps1
+#   升级       powershell -ExecutionPolicy RemoteSigned -File .\install.ps1
 #   清空重装   ... -Fresh          （会删掉用户生成的预览，需二次确认）
 #   换新版 L1  ... -UpdateL1       （备份现有索引后部署包内内置包）
 #   只看结果   ... -WhatIf
@@ -122,7 +122,7 @@ if (Test-Path $Target) {
   if (Test-ReparsePoint $Target) {
     Say "检测到扩展目录是链接（Junction / 符号链接），只移除链接本身，不动目标内容。" "Yellow"
     if (-not $WhatIf) {
-      & cmd /c rmdir "$Target" 2>$null
+      try { [System.IO.Directory]::Delete($Target, $false) } catch {}
       if (Test-Path $Target) { Fail "无法移除链接：$Target（可能正被 After Effects 占用）" }
     }
   } elseif ($Fresh) {
@@ -392,7 +392,7 @@ if (-not $WhatIf -and $permissionStatus -eq "enabled") {
     } else {
       if ($PanelLang -eq "en") { Say "AE script permission is enabled; syncing effect categories..." "Cyan" }
       else { Say "AE 脚本权限已开启，正在同步效果分类..." "Cyan" }
-      $syncOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $syncScript -Probe $probe -Extension $Target -CatalogOnly -Timeout 300 2>&1
+      $syncOutput = & powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File $syncScript -Probe $probe -Extension $Target -CatalogOnly -Timeout 300 2>&1
       $syncCode = $LASTEXITCODE
       if ($syncCode -eq 0) {
         if ($PanelLang -eq "en") { Say "Effect category sync completed." "Green" }

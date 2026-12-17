@@ -36,6 +36,8 @@ async function convertPresetPreviews(paths, options = {}) {
   if (!manifest || !Array.isArray(manifest.items)) return { ok: true, converted: 0 };
   const quality = Math.max(1, Math.min(100, Number(options.quality) || 80));
   let converted = 0;
+  /* 源 PNG 与过期帧先记账，等索引写盘成功后再删：中途失败时旧索引仍指向可用文件。 */
+  const pendingDeletes = [];
   for (const item of manifest.items) {
     if (!item || !item.path || /\.webp$/i.test(String(item.frameSrc || ""))) continue;
     let sourceTemplate = String(item.rawFrameSrc || item.frameSrc || item.src || "");
@@ -71,18 +73,35 @@ async function convertPresetPreviews(paths, options = {}) {
     item.format = "webp-sequence";
     delete item.webpSrc;
     for (const source of sourceFiles) {
-      try { fs.unlinkSync(source); } catch { /* keep source if locked */ }
+      pendingDeletes.push(source);
     }
     for (const name of fs.readdirSync(outputDir)) {
       if (!name.toLowerCase().startsWith(base.toLowerCase() + "_")) continue;
       if (!/\.(png|webp)$/i.test(name)) continue;
       if (outputNames.has(name.toLowerCase())) continue;
-      try { fs.unlinkSync(path.join(outputDir, name)); } catch { /* 文件被占用时留到下次处理 */ }
+      pendingDeletes.push(path.join(outputDir, name));
     }
     converted++;
   }
-  if (converted) writeJsonAtomic(manifestPath, manifest);
+  if (converted) {
+    writeJsonAtomic(manifestPath, manifest);
+    for (const file of pendingDeletes) {
+      await unlinkWithRetry(file);
+    }
+  }
   return { ok: true, converted };
+}
+
+async function unlinkWithRetry(file) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      fs.unlinkSync(file);
+      return true;
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+  }
+  return false;
 }
 
 module.exports = { convertPresetPreviews };

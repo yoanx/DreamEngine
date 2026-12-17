@@ -19,10 +19,10 @@
 # 默认按钮，既稳又不需要坐标；实测（2026-11-09，AE 2025 25.6.4）可正常触发「继续」。
 #
 # 典型用法（Hub 主进程会这样启动它，也可单独跑）：
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\ae_crash_guard.ps1 `
+#   powershell -NoProfile -ExecutionPolicy RemoteSigned -File tools\ae_crash_guard.ps1 `
 #       -LogPath "$env:USERPROFILE\Documents\DreamEngineProbe\ae_guard.log" -TimeoutSec 3600 -Quiet
 # 手动排查：
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\ae_crash_guard.ps1 -DryRun -Once -Quiet
+#   powershell -NoProfile -ExecutionPolicy RemoteSigned -File tools\ae_crash_guard.ps1 -DryRun -Once -Quiet
 
 [CmdletBinding()]
 param(

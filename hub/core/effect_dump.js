@@ -72,7 +72,7 @@ class EffectDumpJob {
     const args = [
       "-NoProfile",
       "-ExecutionPolicy",
-      "Bypass",
+      "RemoteSigned",
       "-File",
       this.script,
       "-Probe",

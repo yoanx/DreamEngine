@@ -56,7 +56,7 @@ function Remove-OwnedPath {
     if (Test-ReparsePoint $Path) {
       # 开发机的 CEP 扩展常是指向仓库的 Junction。只断链，绝不递归进入目标。
       if ($item.PSIsContainer) {
-        & cmd.exe /c rmdir "$Path" 2>$null
+        [System.IO.Directory]::Delete($Path, $false)
       } else {
         Remove-Item -LiteralPath $Path -Force
       }

@@ -159,7 +159,7 @@ class ManualEffectRunner {
     }
 
     const args = [
-      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", this.script,
+      "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", this.script,
       "-Ae", String(opts.ae),
       "-Extension", this.paths.extDir,
       "-Target", matchName,

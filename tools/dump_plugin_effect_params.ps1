@@ -130,16 +130,6 @@ function Get-DumpLeafCount {
   }
 }
 
-# Windows PowerShell 5.1 的 Start-Process -ArgumentList 数组不会自动给带空格的
-# 参数加引号，这里自己拼命令行。
-function Quote-ProcessArg {
-  param([string]$Value)
-  if ($Value -match '[\s"]') {
-    return '"' + ($Value -replace '"', '\"') + '"'
-  }
-  return $Value
-}
-
 function Get-AfterFXRegistryPaths {
   $keys = @(
     "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\AfterFX.exe",
@@ -320,7 +310,7 @@ function Invoke-ManualProbe {
   if (-not (Test-Path -LiteralPath $powershellExe)) { $powershellExe = "powershell.exe" }
   $argList = @(
     "-NoProfile",
-    "-ExecutionPolicy", "Bypass",
+    "-ExecutionPolicy", "RemoteSigned",
     "-File", $manualProbe,
     "-Ae", $Ae,
     "-Probe", $manualProbeJsx,
@@ -332,10 +322,10 @@ function Invoke-ManualProbe {
   if ($Extension) {
     $argList += @("-Extension", $Extension)
   }
-  $argText = ($argList | ForEach-Object { Quote-ProcessArg ([string]$_) }) -join " "
-  Write-Log ("RUN|" + $argText)
+  Write-Log ("RUN|" + ($argList -join " "))
   try {
-    Start-Process -FilePath $powershellExe -ArgumentList $argText -Wait -WindowStyle Hidden | Out-Null
+    # 直接以参数数组调用子进程，不再经由隐藏的 Start-Process 拼接命令行。
+    & $powershellExe @argList | Out-Null
   } catch {
     Write-Log ("LAUNCH_FAIL|" + $_.Exception.Message)
     return "launch_failed"

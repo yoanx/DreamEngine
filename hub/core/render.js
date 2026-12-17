@@ -74,7 +74,7 @@ class RenderJob {
       return { ok: false, reason: "no_script", detail: this.script };
     }
 
-    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", this.script];
+    const args = ["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", this.script];
     if (options.ae) args.push("-AE", String(options.ae));
     if (options.previewRoot) args.push("-PreviewRoot", String(options.previewRoot));
     if (options.background) args.push("-Background", String(options.background));

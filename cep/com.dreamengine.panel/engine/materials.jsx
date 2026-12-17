@@ -129,8 +129,20 @@ var AEV_Materials = (function () {
         return hash.toString(16);
     }
 
+    function commandSafePath(value) {
+        var text = String(value || "");
+        if (!text) return false;
+        // 命令行交给系统 shell 解析：拒绝引号、换行与 %（cmd 会展开环境变量）。
+        return !/["\r\n%]/.test(text);
+    }
+
     function quoteArg(value) {
-        return '"' + String(value).replace(/"/g, '\\"') + '"';
+        var text = String(value || "");
+        // 末尾反斜杠会转义掉结束引号，按 Windows 命令行规则成对补齐。
+        var trailing = /\\+$/.exec(text);
+        var body = text.replace(/(\\*)"/g, "$1$1\\\"");
+        if (trailing) body += trailing[0];
+        return '"' + body + '"';
     }
 
     function ensureParent(absPath) {
@@ -157,18 +169,21 @@ var AEV_Materials = (function () {
         } catch (e0) {}
         if (configured && new File(configured).exists) return configured;
 
-        var fromPath = commandOutput("where ffmpeg");
-        var lines = String(fromPath || "").split(/\r?\n/);
-        for (var i = 0; i < lines.length; i++) {
-            var candidate = lines[i].replace(/^\s+|\s+$/g, "");
-            if (candidate && new File(candidate).exists) return candidate;
-        }
-        var candidates = [
-            "C:/Users/31371/tools/ffmpeg/bin/ffmpeg.exe",
+        // 直接读 PATH 找 ffmpeg，不再调用 system.callSystem("where ffmpeg") 派生 cmd 进程。
+        var candidates = [];
+        try {
+            var pathText = String($.getenv("PATH") || "");
+            var dirs = pathText.split(";");
+            for (var i = 0; i < dirs.length; i++) {
+                var dir = dirs[i].replace(/^\s+|\s+$/g, "").replace(/^"|"$/g, "").replace(/[\\/]+$/, "");
+                if (dir) candidates.push(dir + "/ffmpeg.exe");
+            }
+        } catch (e1) {}
+        candidates.push(
             "C:/ffmpeg/bin/ffmpeg.exe",
             "D:/ffmpeg/bin/ffmpeg.exe",
             "C:/Program Files/ffmpeg/bin/ffmpeg.exe"
-        ];
+        );
         for (var j = 0; j < candidates.length; j++) {
             if (new File(candidates[j]).exists) return candidates[j];
         }
@@ -183,6 +198,7 @@ var AEV_Materials = (function () {
         if (!abs) return "";
         abs = String(abs).replace(/\\/g, "/");
         if (new File(abs).exists) return abs;
+        if (!commandSafePath(ffmpeg) || !commandSafePath(item.path) || !commandSafePath(abs)) return "";
         if (!ensureParent(abs)) return "";
         var command = quoteArg(ffmpeg) + " -y -i " + quoteArg(item.path) + " " + filter + " " + quoteArg(abs);
         commandOutput(command);

@@ -124,7 +124,7 @@ function Resolve-AeRenderTemplate {
   try {
     $process = Start-Process -FilePath $Ae `
       -ArgumentList @("-r", $LoaderScript) `
-      -WindowStyle Hidden -PassThru
+      -PassThru
     $deadline = (Get-Date).AddSeconds([Math]::Max(10, $TimeoutSec))
     while (-not $process.HasExited -and (Get-Date) -lt $deadline) {
       Start-Sleep -Milliseconds 300

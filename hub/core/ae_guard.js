@@ -71,7 +71,7 @@ class AeGuardJob {
     }
     const timeoutSec = clampInt(options.timeoutSec, 10, 24 * 3600, 7200);
     const intervalMs = clampInt((options.intervalSec || 1.2) * 1000, 300, 10000, 1200);
-    const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", this.script];
+    const args = ["-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", this.script];
     if (this.logPath) args.push("-LogPath", this.logPath);
     args.push("-TimeoutSec", String(timeoutSec));
     args.push("-IntervalMs", String(intervalMs));
