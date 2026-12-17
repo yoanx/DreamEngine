@@ -340,6 +340,8 @@
         name: itemName(kind, item),
         meta: itemMetaText(kind, item),
         status: planStatusFor(kind, item),
+        /* 预览过期（修复前渲成视觉舞台的文字预设）：必须重渲，不能按已生成跳过 */
+        stale: !!item.stale,
         reason: String(item.reason || ""),
         manualTuning: false,
         presetPath: kind === "preset" ? String(item.path || "") : "",
@@ -570,6 +572,8 @@
         name: itemName(kind, item),
         meta: itemMetaText(kind, item),
         status: planStatusFor(kind, item),
+        /* 预览过期（修复前渲成视觉舞台的文字预设）：必须重渲，不能按已生成跳过 */
+        stale: !!item.stale,
         reason: String(item.reason || ""),
         manualTuning: false,
         presetPath: kind === "preset" ? String(item.path || "") : "",
@@ -975,6 +979,11 @@
       const formatMatches = presetFormat === "animated"
         ? (itemFormat === "webp-animated" || itemFormat === "webp-sequence" || itemFormat === "webp")
         : itemFormat === "png";
+      /* 过期预览一定重渲：即使条目还带着旧的 rendered 状态也不能跳过。 */
+      if (item.stale) {
+        targets.push(item);
+        continue;
+      }
       if (status === "rendered" && !force &&
           (flow.kind !== "preset" || (Number(item.fps) === presetFps && (Number(item.cellSize) || 720) === presetResolution && formatMatches))) {
         skips.push({ key: item.key, name: item.name, reason: "already_rendered" });
@@ -988,7 +997,11 @@
   function optionsForStart(itemsOverride) {
     const config = readConfirmConfig();
     const split = runPlanSplit(itemsOverride);
-    const force = split.force || split.targets.some((item) => item.status === "blacklisted");
+    /* 过期文字预设预览：离线脚本会按已有 TSV / 面板索引跳过，必须带 force 才会重渲。
+       force 只作用于本次传下去的 presetPaths（= split.targets），正常已渲染条目
+       早就在 split.skips 里，不会被一起强制重渲。 */
+    const force = split.force ||
+      split.targets.some((item) => item.status === "blacklisted" || item.stale);
     const aeGuard = aeGuardEnabled();
     if (flow.kind === "preset") {
       return {
@@ -2064,6 +2077,8 @@
         name: String(item.name || key),
         meta: String(item.meta || ""),
         status: planStatusFor(flow.kind, item),
+        /* 预览过期：单条/批量入口也要带上，渲染时才会自动重渲 */
+        stale: !!item.stale,
         reason: String(item.reason || ""),
         manualTuning: !!(item.manualTuning || data.manualTuning),
         presetPath: String(item.presetPath || (flow.kind === "preset" ? key : "")),
@@ -2195,14 +2210,14 @@
       const added = (result && result.added) || [];
       const errors = (result && result.errors) || [];
       if (!added.length) {
-        setStatus(errors.length ? "图片无法解码为 PNG，未添加背景" : "未添加背景", true);
+        setStatus(errors.length ? "图片无法处理，未添加背景" : "未添加背景", true);
         return;
       }
       flow.plan.config.background = added[0];
       await fillBackgroundSelect();
       select.value = added[0];
       setStatus(
-        "已转换为 PNG：" +
+        "已添加背景：" +
           String(added[0]).split(/[\\/]/).pop() +
           (errors.length ? "；" + errors.length + " 个文件失败" : ""),
       );

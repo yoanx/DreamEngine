@@ -444,11 +444,13 @@ var AEV_Recipe = (function () {
         if (/(^|\W)(text|numbers|typewriter|word)/.test(mn)) return "text";
         if (cat === "3d channel" || cat === "3d 通道") return "3d-camera";
 
-        if (isSapphireTransition(matchName, category)) return "two-layer-input";
+        if (isSapphireTransition(matchName, category)) return "transition";
         /* 其它插件转场同理：RG Universe Transitions 这类效果需要前景 + 背景两层，
            单层合成里直接渲会抛「Error 对象」错误。内置转场的分类是单数
-           Transition，不会命中这里。 */
-        if (cat.indexOf("transitions") >= 0) return "two-layer-input";
+           Transition，不会命中这里。
+           转场用独立场景，第二输入换成另一张照片（photo-alt），
+           预览里才能看出前景被转场擦掉后露出的是另一幅画面。 */
+        if (cat.indexOf("transitions") >= 0) return "transition";
 
         // 两层输入要排在别的规则前面：这些效果单层时完全看不出变化
         for (var i = 0; i < TWO_LAYER_PATTERNS.length; i++) {
@@ -467,9 +469,11 @@ var AEV_Recipe = (function () {
      * 场景 → 临时合成的搭法。
      *   base       效果作用的那一层用哪种素材
      *   needBg     下面垫一层背景（调整层类：留白处要露出下面的画面）
-     *   needSource 再插一层高对比图案当第二输入（两层输入类）
+     *   needSource 再插一层第二输入（两层输入类）
+     *   sourceKind 第二输入用哪种素材：置换/遮罩类用高对比 pattern；
+     *              转场用另一张照片 photo-alt，擦除后露出的画面才和前景不同
      *
-     * 图层顺序（AE 里 1 是最上）：[effect(base), pattern, bg]
+     * 图层顺序（AE 里 1 是最上）：[effect(base), source, bg]
      * 所以第二输入一律绑定到第 2 层。
      */
     var LAYOUTS = {
@@ -478,14 +482,22 @@ var AEV_Recipe = (function () {
         "text": { base: "text", needBg: false, needSource: false },
         "shape-mask": { base: "shape", needBg: false, needSource: false },
         "adjustment": { base: "photo", needBg: true, needSource: false },
-        "two-layer-input": { base: "photo", needBg: true, needSource: true },
+        "two-layer-input": { base: "photo", needBg: true, needSource: true, sourceKind: "pattern" },
+        "transition": { base: "photo", needBg: true, needSource: true, sourceKind: "photo-alt" },
         "3d-camera": { base: "photo", needBg: false, needSource: false }
     };
 
     function layoutFor(scene) {
         var layout = LAYOUTS[scene];
-        if (!layout) return { base: "photo", needBg: false, needSource: false };
-        return { base: layout.base, needBg: layout.needBg, needSource: layout.needSource };
+        if (!layout) {
+            return { base: "photo", needBg: false, needSource: false, sourceKind: "pattern" };
+        }
+        return {
+            base: layout.base,
+            needBg: layout.needBg,
+            needSource: layout.needSource,
+            sourceKind: layout.sourceKind || "pattern"
+        };
     }
 
     /** 场景类型 → 标准素材类型（assets.jsx 的 kind），保留给只需要素材类型的调用方 */
@@ -643,7 +655,7 @@ var AEV_Recipe = (function () {
     var OVERRIDE_PRESET_DIR = "effect_presets";
     var OVERRIDE_SCENES = [
         "footage-2d", "solid-2d", "text", "shape-mask",
-        "adjustment", "two-layer-input", "3d-camera"
+        "adjustment", "two-layer-input", "transition", "3d-camera"
     ];
     var overrideCache = null;
 

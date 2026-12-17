@@ -212,6 +212,8 @@
     "静止帧": "Still frame",
     "AE 预设 · 待渲染": "AE preset · pending",
     "待渲染": "Pending",
+    "预览过期 · 待重渲": "Preview outdated · pending re-render",
+    "预览过期，待重渲": "Preview outdated, pending re-render",
     "黑名单": "Blacklist",
     "AE 预设": "AE preset",
     "我的预设": "My preset",

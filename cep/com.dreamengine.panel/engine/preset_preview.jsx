@@ -120,7 +120,7 @@ var AEV_PresetPreview = (function () {
             var file = files[f];
             if (!(file instanceof File)) continue;
             var lower = String(file.name).toLowerCase();
-            if (!/\.(png|jpg|jpeg|tif|tiff|bmp|psd|ai)$/.test(lower)) continue;
+            if (!/\.(png|jpg|jpeg|tif|tiff|bmp|psd|ai|gif)$/.test(lower)) continue;
             items.push('{"id":' + jsonText(file.fsName) +
                        ',"name":' + jsonText(displayName(file.name)) + ',"builtin":false}');
         }
@@ -192,6 +192,22 @@ var AEV_PresetPreview = (function () {
             } catch (eApply) {}
         }
         return null;
+    }
+
+    /**
+     * 随包模板用的 `_HIDDEN Legacy PNG Sequence` 自带 Post-Render Action=Import：
+     * AE 渲完会把刚写出的 PNG 序列重新导入工程。每渲一条预设就多一份素材，
+     * 插件预设批量渲染几百条后工程越滚越大；而且重新导入要创建 PNGIO，
+     * 部分 AE 版本/色彩配置下会弹「AEGP Plugin PNGIO Support: unable to create PNGIO」。
+     * 预览只需要 PNG 落盘，显式把后处理动作关掉（setSettings 只改传入的字段）。
+     */
+    function disablePostRenderImport(outputModule) {
+        if (!outputModule || !outputModule.getSettings || !outputModule.setSettings) return;
+        try {
+            var settings = outputModule.getSettings();
+            if (settings && String(settings["Post-Render Action"] || "") === "None") return;
+            outputModule.setSettings({ "Post-Render Action": "None" });
+        } catch (eSet) {}
     }
 
     /**
@@ -483,7 +499,13 @@ var AEV_PresetPreview = (function () {
         try { return value instanceof ShapeLayer; } catch (e) { return false; }
     }
 
-    function walkKeys(group, depth, out) {
+    /**
+     * @param skipTimeRemap 可选。为 true 时忽略 ADBE Time Remapping 的关键帧。
+     *   背景动图被 loopAnimatedFootage 打开时间重映射后，AE 会在素材 in/out
+     *   自动生成 0~源时长 的关键帧；它们不是预设动画，不能参与预览时长统计。
+     *   snapshot() 的「预设是否应用成功」判定仍要统计整棵树（传 false/省略）。
+     */
+    function walkKeys(group, depth, out, skipTimeRemap) {
         // 真实 Shape Layer 的矢量属性树在部分 AE 版本上会返回 Error 对象，
         // 读取 numKeys 会直接打断脚本；形状类按固定短动画渲染，跳过这棵树。
         if (isShapeLayer(group)) return;
@@ -496,8 +518,14 @@ var AEV_PresetPreview = (function () {
             if (!p) continue;
             out.count++;
             if (out.count > MAX_PROPS) return;
+            var isRemap = false;
+            if (skipTimeRemap) {
+                try { isRemap = String(p.matchName || "") === "ADBE Time Remapping"; } catch (eRemap) {}
+            }
             var keys = 0;
-            try { keys = p.numKeys; } catch (e3) { keys = 0; }
+            if (!isRemap) {
+                try { keys = p.numKeys; } catch (e3) { keys = 0; }
+            }
             if (keys > 0) {
                 try {
                     var t1 = Number(p.keyTime(1));
@@ -511,14 +539,16 @@ var AEV_PresetPreview = (function () {
             }
             var sub = 0;
             try { sub = p.numProperties; } catch (e5) { sub = 0; }
-            if (sub > 0) walkKeys(p, depth + 1, out);
+            if (sub > 0) walkKeys(p, depth + 1, out, skipTimeRemap);
         }
     }
 
     function keyRange(comp) {
         var out = { min: 1e9, max: -1e9, keys: 0, count: 0 };
         walkLayerTree(comp, function (layer) {
-            walkKeys(layer, 0, out);
+            // 背景动图的时间重映射关键帧只是 loopOut 的锚点，不是预设动画；
+            // 排除后 GIF 背景才不会把表达式/关键帧预设的时长截成源素材长度。
+            walkKeys(layer, 0, out, true);
         });
         return out;
     }
@@ -656,6 +686,18 @@ var AEV_PresetPreview = (function () {
             var scale = Math.max(size / w, size / h) * 100;
             layer.property("ADBE Transform Group").property("ADBE Scale").setValue([scale, scale]);
         } catch (e3) {}
+        // 动图先开时间重映射（此时 outPoint 还停在源素材结尾，AE 按原速建关键帧），
+        // 再延长 outPoint；顺序反了会把整段源素材拉伸到预览时长，变成慢放。
+        if (typeof AEV_Assets !== "undefined" && AEV_Assets.loopAnimatedFootage) {
+            AEV_Assets.loopAnimatedFootage(layer, imported);
+        }
+        // 素材层要覆盖整段预览：静态图短一点无所谓，但 GIF 的 outPoint
+        // 只到源素材结束就会中途消失。
+        try {
+            var need = MAX_SPAN_SECONDS + 2;
+            if (Number(comp.duration) < need) comp.duration = need;
+            layer.outPoint = need;
+        } catch (eOut) {}
         return {
             layer: layer,
             targets: [{ comp: comp, layer: layer }]
@@ -718,24 +760,47 @@ var AEV_PresetPreview = (function () {
         return { layer: nested, targets: [{ comp: stage, layer: body }] };
     }
 
-    /** 转场直接落在输出合成里：前景默认图，后景形状层，预设只作用前景。 */
+    /** 转场直接落在输出合成里：前景默认图，后景第二张照片，预设只作用前景。 */
     function addTransitionStage(comp, size, trash, fps, sheetIndex, extensionPath) {
         var bg = comp.layers.addSolid([0.06, 0.07, 0.08], "transitionBg", size, size, 1);
         bg.moveToEnd();
         var bottom = null;
+        // 后景优先用第二张照片（photo-alt）：转场擦掉前景后露出的必须是
+        // 和前景明显不同的画面，否则单张静态图转场看起来像没生效。
         try {
-            bottom = comp.layers.addShape();
-            bottom.name = "transitionShape";
-            var root = bottom.property("ADBE Root Vectors Group");
-            var group = root.addProperty("ADBE Vector Group");
-            var contents = group.property("ADBE Vectors Group");
-            var rect = contents.addProperty("ADBE Vector Shape - Rect");
-            rect.property("ADBE Vector Rect Size").setValue([size * 0.78, size * 0.78]);
-            var fill = contents.addProperty("ADBE Vector Graphic - Fill");
-            fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
-            bottom.property("ADBE Transform Group").property("ADBE Position")
-                .setValue([size / 2, size / 2]);
+            var bottomAsset = AEV_Assets.getFresh("photo-alt", TEXT_STAGE_HEIGHT, "");
+            if (bottomAsset) {
+                trash.comps.push(bottomAsset);
+                bottomAsset.duration = MAX_SPAN_SECONDS + 2;
+                for (var bi = 1; bi <= bottomAsset.numLayers; bi++) {
+                    try { bottomAsset.layer(bi).outPoint = MAX_SPAN_SECONDS + 2; } catch (eBottomOut) {}
+                }
+                bottom = comp.layers.add(bottomAsset);
+                bottom.name = "transitionBack";
+                bottom.property("ADBE Transform Group").property("ADBE Position")
+                    .setValue([size / 2, size / 2]);
+                var bottomScale = size / TEXT_STAGE_HEIGHT * 100;
+                bottom.property("ADBE Transform Group").property("ADBE Scale")
+                    .setValue([bottomScale, bottomScale]);
+            }
         } catch (eBottom) {}
+        if (!bottom) {
+            try {
+                bottom = comp.layers.addShape();
+                bottom.name = "transitionShape";
+                var root = bottom.property("ADBE Root Vectors Group");
+                var group = root.addProperty("ADBE Vector Group");
+                var contents = group.property("ADBE Vectors Group");
+                var rect = contents.addProperty("ADBE Vector Shape - Rect");
+                rect.property("ADBE Vector Rect Size").setValue([size * 0.78, size * 0.78]);
+                var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+                fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
+                bottom.property("ADBE Transform Group").property("ADBE Position")
+                    .setValue([size / 2, size / 2]);
+            } catch (eShape) {
+                bottom = null;
+            }
+        }
         if (!bottom) {
             bottom = comp.layers.addSolid([0.18, 0.68, 0.76], "transitionBottom", size, size, 1);
             bottom.moveToEnd();
@@ -760,7 +825,7 @@ var AEV_PresetPreview = (function () {
         if (!top) top = comp.layers.addSolid([0.82, 0.24, 0.16], "transitionTop", size, size, 1);
         return {
             layer: top,
-            // 转场只作用在前景；背景形状层负责被擦除后透出的画面。
+            // 转场只作用在前景；后景照片负责被擦除后透出的画面。
             targets: [{ comp: comp, layer: top }]
         };
     }
@@ -1123,6 +1188,9 @@ var AEV_PresetPreview = (function () {
                 var template = applyPngTemplate(outputModule);
                 if (!template) return result("error", [["reason", "no_png_template"]]);
             }
+            // 模板（尤其 _HIDDEN Legacy PNG Sequence）默认会 Import 渲出的 PNG 序列，
+            // 必须关掉：否则每渲一条都往工程里塞素材，还会触发 PNGIO 报错。
+            disablePostRenderImport(outputModule);
             // 模板队列可能处于 DONE；必须先 requeue，DONE 状态禁止改 file。
             queueItem.render = true;
             outputModule.file = new File(folder.fsName + "/" + rawBase + "_[####].png");
@@ -1147,6 +1215,7 @@ var AEV_PresetPreview = (function () {
                     var retryTemplate = applyPngTemplate(retryOutputModule);
                     if (!retryTemplate) return result("error", [["reason", "no_png_template"]]);
                 }
+                disablePostRenderImport(retryOutputModule);
                 queueItem.render = true;
                 retryOutputModule.file = new File(folder.fsName + "/" + rawBase + "_[####].png");
                 queueItem.timeSpanStart = renderStart;
@@ -1208,6 +1277,24 @@ var AEV_PresetPreview = (function () {
             for (i = 0; i < rawFiles.length; i++) {
                 try { if (rawFiles[i].exists) rawFiles[i].remove(); } catch (eT3) {}
             }
+            // 内置 photo 背景与自定义背景都会导入 footage（getFresh -> buildImportedPhoto）。
+            // 临时合成已经删掉，这些 footage 不再被引用；不在这里清的话，
+            // 一条预设至少留下一个 FootageItem，整轮渲染时 AE 工程与内存一起涨。
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.disposeTemporary) {
+                    AEV_Assets.disposeTemporary();
+                }
+            } catch (eTemp) {}
+            // 专用离线实例逐条渲染时会连续跑几百条；每条结束后清一次 AE
+            // 内存缓存，避免 AfterFX.exe 的图像缓存随条数累积。面板里
+            // （没有 targetComp）不调用，绝不能动用户自己的缓存。
+            if (opts.targetComp) {
+                try {
+                    if (typeof AEV_Assets !== "undefined" && AEV_Assets.purgeCaches) {
+                        AEV_Assets.purgeCaches();
+                    }
+                } catch (ePurge) {}
+            }
         }
     }
 
@@ -1223,6 +1310,7 @@ var AEV_PresetPreview = (function () {
         /* 纯函数/只读识别逻辑，供离线工具与回归测试复用 */
         presetCategory: presetCategory,
         presetStageKind: presetStageKind,
-        presetInfo: presetInfo
+        presetInfo: presetInfo,
+        keyRange: keyRange
     };
 })();

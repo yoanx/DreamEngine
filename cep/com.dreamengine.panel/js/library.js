@@ -10,7 +10,6 @@ var AEV_Library = (function () {
     presetIndexLoading: false,
     previewVariants: {},
     effectBackground: "",
-    manifest: null,
     catalog: [],
     items: [],
     extensionPath: "",
@@ -35,8 +34,6 @@ var AEV_Library = (function () {
     presetOrganizer: { categories: [], assignments: {}, favorites: {} },
     presetEditorMode: "create",
     presetEditingId: "",
-    presetHoldTimer: null,
-    presetHoldTriggeredPath: "",
     presetClickPath: "",
     presetClickAt: 0,
     deletePresetPath: "",
@@ -972,6 +969,9 @@ var AEV_Library = (function () {
    */
   function refresh(done, force) {
     setStatus(state.lang === "zh" ? "正在扫描 AE 效果…" : "Scanning AE effects…", false);
+    // 重新扫描会把卡片全部重建；旧预览的 Image/base64 缓存没有复用价值，
+    // 先释放掉，避免一次「重新扫描」在面板里留下上一轮的整库预览。
+    clearPreviewCaches();
 
     loadJson("data/names.json", function (namesError, namesData) {
       if (namesError) {
@@ -989,7 +989,6 @@ var AEV_Library = (function () {
           finish(manifestError);
           return;
         }
-        state.manifest = manifestData;
         state.previews = {};
         state.previewVariants = {};
         /* 不再有 sheets/sheet 索引：那是「一张整网 + 按 cell 切格」时代的产物。
@@ -1143,6 +1142,27 @@ var AEV_Library = (function () {
     return dataUrl(String(template).replace("%04d", zeroPad(index, 4)));
   }
 
+  /** 外部预览的 base64 缓存：按总字符数做 FIFO 淘汰，避免无上限增长。 */
+  function cachePreviewData(key, url) {
+    if (!url) return url;
+    // 单条就超过预算的文件不缓存：存进去也马上会被自己挤掉，徒增抖动。
+    if (url.length + key.length > PREVIEW_DATA_CACHE_MAX_CHARS) return url;
+    if (state.previewDataCache.hasOwnProperty(key)) {
+      previewDataCacheChars -= state.previewDataCache[key].length + key.length;
+    } else {
+      previewDataCacheOrder.push(key);
+    }
+    state.previewDataCache[key] = url;
+    previewDataCacheChars += url.length + key.length;
+    while (previewDataCacheChars > PREVIEW_DATA_CACHE_MAX_CHARS && previewDataCacheOrder.length) {
+      var oldest = previewDataCacheOrder.shift();
+      if (!state.previewDataCache.hasOwnProperty(oldest)) continue;
+      previewDataCacheChars -= state.previewDataCache[oldest].length + oldest.length;
+      delete state.previewDataCache[oldest];
+    }
+    return url;
+  }
+
   function externalPreviewUrl(root, relative) {
     var key = root + "/" + relative;
     if (state.previewDataCache[key]) return state.previewDataCache[key];
@@ -1162,8 +1182,7 @@ var AEV_Library = (function () {
           // Chromium 判为无效，缩略图就是空的。先去掉所有空白。
           var base64 = String(result.data).replace(/\s/g, "");
           var url = "data:" + mime + ";base64," + base64;
-          state.previewDataCache[key] = url;
-          return url;
+          return cachePreviewData(key, url);
         }
       }
     }
@@ -1205,10 +1224,40 @@ var AEV_Library = (function () {
    * 预加载用的 Image 与 CSS background-image 用同一个 URL，共享同一份
    * HTTP 缓存，所以两者不会各拉一份。
    */
+  /* 预加载缓存必须设上限：面板会长时间开着，用户来回浏览几百个效果后，
+     每个悬停过的预览都会留下 frames 个 Image 元素；不设上限时这些引用
+     永远不会释放（实测 60 个 24 帧效果 = 1440 个 Image 常驻，丢 DOM 并
+     强制 GC 后仍然全部存活）。保留最近几张卡片的帧即可覆盖「鼠标在卡片
+     之间来回移动」的场景，更早的帧重新悬停时再解码一次。 */
+  var FRAME_IMAGE_LIMIT = 120;
   var frameImages = {};
+  var frameImageOrder = [];
   var activePreviewStops = [];
   var previewSuppressUntil = 0;
   var previewResumeTimer = null;
+
+  /* 外部预览根目录会把每一帧读成 base64 data URL。按字符串长度给缓存
+     设预算，避免浏览一遍效果库就把几百 MB 的 base64 常驻在面板进程里
+     （实测 60 个 24 帧效果 ≈ 78 MB，丢 DOM 并 GC 后仍在）。 */
+  var PREVIEW_DATA_CACHE_MAX_CHARS = 32 * 1024 * 1024;
+  var previewDataCacheChars = 0;
+  var previewDataCacheOrder = [];
+
+  function clearFrameImages() {
+    frameImages = {};
+    frameImageOrder = [];
+  }
+
+  function clearPreviewDataCache() {
+    state.previewDataCache = {};
+    previewDataCacheChars = 0;
+    previewDataCacheOrder = [];
+  }
+
+  function clearPreviewCaches() {
+    clearFrameImages();
+    clearPreviewDataCache();
+  }
 
   function stopAllPreviewPlayback() {
     var stops = activePreviewStops;
@@ -1237,6 +1286,8 @@ var AEV_Library = (function () {
     // 等滚动事件安静下来再恢复，避免滚动过程中反复启动/停止动画。
     previewResumeTimer = setTimeout(function () {
       previewResumeTimer = null;
+      // 面板已切走时不要再恢复播放：那会把刚释放的帧图重新拉回缓存。
+      if (document.hidden) return;
       resumeHoveredPreviews();
     }, 280);
   }
@@ -1244,7 +1295,12 @@ var AEV_Library = (function () {
   document.addEventListener("wheel", suppressPreviewPlayback, { passive: true });
   document.addEventListener("scroll", suppressPreviewPlayback, true);
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) suppressPreviewPlayback();
+    if (document.hidden) {
+      suppressPreviewPlayback();
+      // 面板被切走时把帧图 / base64 缓存释放掉：用户回到 AE 时间线里
+      // 工作时，面板没有必要继续占着几十 MB 的预览数据。
+      clearPreviewCaches();
+    }
   });
 
   function frameImage(url) {
@@ -1253,6 +1309,12 @@ var AEV_Library = (function () {
     img = new Image();
     img.src = url;
     frameImages[url] = img;
+    frameImageOrder.push(url);
+    while (frameImageOrder.length > FRAME_IMAGE_LIMIT) {
+      var oldest = frameImageOrder.shift();
+      if (!frameImages.hasOwnProperty(oldest)) continue;
+      delete frameImages[oldest];
+    }
     return img;
   }
 
@@ -1335,11 +1397,14 @@ var AEV_Library = (function () {
     state.presetIndexLoading = true;
     // Hub 切换预览根目录后，面板可能仍开着；刷新索引时必须同时重读根目录，
     // 否则新渲染的 previews/presets/... 会被解析到旧根目录，卡片只剩「未生成」。
+    var previousPreviewRoot = state.previewRoot;
     loadPreviewRoot(function () {
       loadPresetRoot(function () {
         loadPresetIndex(function () {
           state.presetIndexLoading = false;
-          frameImages = {};
+          clearFrameImages();
+          // 根目录变了，旧的 base64 缓存（key 里含旧根）全部作废。
+          if (state.previewRoot !== previousPreviewRoot) clearPreviewDataCache();
           renderPresetList();
         });
       });
@@ -1695,29 +1760,6 @@ var AEV_Library = (function () {
   }
 
   function bindPresetItem(button, item) {
-    button.addEventListener("pointerdown", function (event) {
-      if (item.external) return;
-      if (event.button !== undefined && event.button !== 0) return;
-      if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
-        return;
-      }
-      startPresetHold(item);
-    });
-    button.addEventListener("pointerup", cancelPresetHold);
-    button.addEventListener("pointerleave", cancelPresetHold);
-    button.addEventListener("pointercancel", cancelPresetHold);
-    button.addEventListener("click", function (event) {
-      if (state.presetHoldTriggeredPath === item.path) {
-        state.presetHoldTriggeredPath = "";
-        event.preventDefault();
-        return;
-      }
-      if (event.target && event.target.closest &&
-          event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
-        return;
-      }
-    });
     button.addEventListener("dblclick", function (event) {
       if (event.target && event.target.closest &&
           event.target.closest(".favorite-toggle,.preset-category-toggle,.card-plus")) {
@@ -1745,21 +1787,6 @@ var AEV_Library = (function () {
     });
   }
 
-  function startPresetHold(item) {
-    cancelPresetHold();
-    state.presetHoldTimer = setTimeout(function () {
-      state.presetHoldTimer = null;
-      state.presetHoldTriggeredPath = item.path;
-      openDeletePreset(item);
-    }, 650);
-  }
-
-  function cancelPresetHold() {
-    if (!state.presetHoldTimer) return;
-    clearTimeout(state.presetHoldTimer);
-    state.presetHoldTimer = null;
-  }
-
   function openDeletePreset(item) {
     var dialog = byId("presetDeleteDialog");
     var text = byId("presetDeleteText");
@@ -1773,10 +1800,8 @@ var AEV_Library = (function () {
   }
 
   function closeDeletePreset() {
-    cancelPresetHold();
     state.deletePresetPath = "";
     state.deletePresetName = "";
-    state.presetHoldTriggeredPath = "";
     var dialog = byId("presetDeleteDialog");
     if (dialog) dialog.hidden = true;
   }
@@ -2378,7 +2403,12 @@ var AEV_Library = (function () {
 
   function setView(view) {
     var previous = state.view;
-    if (previous !== view) stopAllPreviewPlayback();
+    if (previous !== view) {
+      stopAllPreviewPlayback();
+      // 切到曲线 / 素材库时预览卡片整块卸载，缓存的帧图与 base64 也不会
+      // 再被用到；释放掉，让面板回到非预览视图时内存真正降下来。
+      if (view === "curve" || view === "materials") clearPreviewCaches();
+    }
     state.view = view;
     var key;
     for (key in VIEW_PANELS) {

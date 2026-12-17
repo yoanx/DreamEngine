@@ -57,6 +57,30 @@ function loadPresetPreview(files) {
   return ctx.AEV_PresetPreview;
 }
 
+/* keyRange 只读 numProperties/property/numKeys/keyTime/matchName，可用纯对象模拟。 */
+function mockKeyProp(matchName, times, children) {
+  const props = children || [];
+  return {
+    matchName,
+    numKeys: (times || []).length,
+    keyTime(i) { return times[i - 1]; },
+    numProperties: props.length,
+    property(i) { return props[i - 1]; },
+  };
+}
+function mockLayer(props) {
+  return {
+    numProperties: props.length,
+    property(i) { return props[i - 1]; },
+  };
+}
+function mockComp(layers) {
+  return {
+    numLayers: layers.length,
+    layer(i) { return layers[i - 1]; },
+  };
+}
+
 test(".ffx 判定只看后缀", () => {
   const p = loadPresets();
   assert.equal(p.isPresetFile("夜视.ffx"), true);
@@ -364,7 +388,7 @@ test("AE 面板没有添加预设入口、拖放入库和底部提示", () => {
   assert.doesNotMatch(code, /addEventListener\("drop", onPresetDrop\)/);
 });
 
-test("AE 预设长按删除只允许操作预设库内的 .ffx", () => {
+test("AE 预设删除只允许操作预设库内的 .ffx", () => {
   const root = "C:/Docs/DreamEngine/presets";
   const files = new Set([
     "c:/docs/dreamengine/presets/inside.ffx",
@@ -405,8 +429,7 @@ test("AE 预设长按删除只允许操作预设库内的 .ffx", () => {
   const css = read("cep/com.dreamengine.panel/css/style.css");
   assert.match(html, /id="presetDeleteDialog"/);
   assert.match(html, /id="presetDeleteConfirm"/);
-  assert.match(lib, /function startPresetHold\(/);
-  assert.match(lib, /setTimeout\(function \(\) \{[\s\S]*?\}, 650\)/);
+  assert.doesNotMatch(lib, /presetHold|startPresetHold|cancelPresetHold/);
   assert.match(lib, /AEV_Presets\.deleteJson\(/);
   assert.match(css, /\.preset-delete-dialog\s*\{[^}]*position:\s*fixed/s);
 });
@@ -590,6 +613,76 @@ test("路径分类同时认 Presets / User Presets / 预设库 presets 根目录
   assert.equal(pp.presetCategory("D:/work/presets/旧库/presets/Shapes/x.ffx"), "Shapes");
 });
 
+test("预览时长统计排除背景动图的时间重映射关键帧", () => {
+  const pp = loadPresetPreview({});
+  // 预设真实动画：旋转 0~3s
+  const presetLayer = mockLayer([
+    mockKeyProp("ADBE Transform Group", [], [
+      mockKeyProp("ADBE Rotation", [0, 3]),
+    ]),
+  ]);
+  // GIF 背景层：loopAnimatedFootage 打开时间重映射，AE 自动在 0~0.5s 打两个锚点
+  const gifLayer = mockLayer([
+    mockKeyProp("ADBE Time Remapping", [0, 0.5]),
+  ]);
+  const range = pp.keyRange(mockComp([presetLayer, gifLayer]));
+
+  // 时间重映射的两个关键帧不能计入，也不该把 min/max 拉到 0~0.5
+  assert.equal(range.keys, 1);
+  assert.equal(range.min, 0);
+  assert.equal(range.max, 3);
+  assert.ok(range.keys > 0 && (range.max - range.min) > 1 / 24);
+  // renderJson 的 keyAnimated 分支用 range.max 当 keyEnd，应为预设的 3s
+  assert.equal(range.max, 3);
+});
+
+test("只有 GIF 背景时间重映射时不再被当成关键帧动画", () => {
+  const pp = loadPresetPreview({});
+  const range = pp.keyRange(mockComp([
+    mockLayer([mockKeyProp("ADBE Time Remapping", [0, 0.5])]),
+  ]));
+  assert.equal(range.keys, 0);
+  assert.equal(range.min, 1e9);
+  assert.equal(range.max, -1e9);
+  // 没有真实关键帧 → keyAnimated=false，表达式预设回到 3s 默认时长
+  assert.equal(range.keys > 0 && (range.max - range.min) > 1 / 24, false);
+});
+
+test("文字/转场舞台的普通关键帧仍参与预览时长统计", () => {
+  const pp = loadPresetPreview({});
+  const textRange = pp.keyRange(mockComp([
+    mockLayer([
+      mockKeyProp("ADBE Text Properties", [], [
+        mockKeyProp("ADBE Text Animators", [], [
+          mockKeyProp("ADBE Text Animator", [], [
+            mockKeyProp("ADBE Text Opacity", [0, 2.5]),
+          ]),
+        ]),
+      ]),
+    ]),
+  ]));
+  assert.equal(textRange.keys, 1);
+  assert.equal(textRange.min, 0);
+  assert.equal(textRange.max, 2.5);
+
+  const transitionRange = pp.keyRange(mockComp([
+    mockLayer([mockKeyProp("ADBE Transform Group", [], [mockKeyProp("ADBE Opacity", [0, 1])])]),
+    mockLayer([mockKeyProp("ADBE Transform Group", [], [mockKeyProp("ADBE Position", [0, 1])])]),
+  ]));
+  assert.equal(transitionRange.keys, 2);
+  assert.equal(transitionRange.min, 0);
+  assert.equal(transitionRange.max, 1);
+});
+
+test("预设应用判定 snapshot 仍统计整棵树关键帧（含时间重映射）", () => {
+  const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
+  // grew() 依赖 allKeys 判断预设是否落上，这条路径不能跳过时间重映射
+  assert.match(src, /walkKeys\(layer, 0, keys\);/);
+  // 预览时长路径才跳过时间重映射
+  assert.match(src, /walkKeys\(layer, 0, out, true\);/);
+  assert.match(src, /p\.matchName \|\| ""\) === "ADBE Time Remapping"/);
+});
+
 test("文字预设只搭纯色底，文字舞台失败时回退视觉目标", () => {
   const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
   // 文字舞台自带示例文字，背景不能再叠 AEV_Assets 的文字素材（会出现两套文字）。
@@ -601,6 +694,31 @@ test("文字预设只搭纯色底，文字舞台失败时回退视觉目标", ()
   assert.match(src, /textFallback:photo/);
   // 纯色底不透明且图片被移到底层，回退前必须先移除纯色底，否则预览仍是同一张纯色图。
   assert.match(src, /bgLayer\.remove\(\)/);
+});
+
+test("转场舞台用第二张照片当后景，两层都覆盖整段预览", () => {
+  const src = codeOf(read("cep/com.dreamengine.panel/engine/preset_preview.jsx"));
+  const start = src.indexOf("function addTransitionStage");
+  const end = src.indexOf("function addCreativeStage", start);
+  assert.ok(start >= 0 && end > start, "addTransitionStage 必须存在且顺序稳定");
+  const fn = src.slice(start, end);
+
+  // 后景优先用 photo-alt（内置固定画面，不受用户自定义背景影响）
+  assert.match(fn, /AEV_Assets\.getFresh\("photo-alt", TEXT_STAGE_HEIGHT, ""\)/);
+  assert.match(fn, /bottom\.name = "transitionBack";/);
+  assert.match(fn, /var bottomScale = size \/ TEXT_STAGE_HEIGHT \* 100;/);
+  // 形状/纯色只做失败回退，不能是默认后景
+  assert.ok(
+    fn.indexOf('getFresh("photo-alt"') < fn.indexOf("addShape()"),
+    "photo-alt 必须先于形状回退",
+  );
+
+  // 前景、后景的素材时长与图层 outPoint 都延长到最大预设时长
+  const spans = fn.match(/MAX_SPAN_SECONDS \+ 2/g) || [];
+  assert.ok(spans.length >= 4, "两层都要延长到 MAX_SPAN_SECONDS + 2，实际 " + spans.length);
+
+  // 预设只作用在前景
+  assert.match(fn, /targets: \[\{ comp: comp, layer: top \}\]/);
 });
 
 test("转场和 Image 舞台使用默认渲染图，转场先创建双图层再落前景", () => {
@@ -710,6 +828,12 @@ test("插件预设复用随包 AEP 的 PNG 渲染队列，不依赖系统输出�
   assert.match(src, /opts\.targetComp/);
   assert.match(src, /opts\.targetQueueItem/);
   assert.match(src, /opts\.targetQueueItem\.duplicate\(\)/);
+  // 随包模板的 _HIDDEN Legacy PNG Sequence 自带 Post-Render Action=Import：
+  // 渲完会把 PNG 序列重新导入工程（工程膨胀 + PNGIO 报错），必须显式关掉。
+  assert.match(src, /function disablePostRenderImport\(/);
+  assert.match(src, /"Post-Render Action": "None"/);
+  assert.match(src, /disablePostRenderImport\(outputModule\)/);
+  assert.match(src, /disablePostRenderImport\(retryOutputModule\)/);
   assert.match(src, /queueItem\.render = true/);
   assert.ok(
     src.indexOf("queueItem.render = true") < src.indexOf("outputModule.file ="),

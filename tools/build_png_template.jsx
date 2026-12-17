@@ -37,6 +37,13 @@
         }
         if (!applied) throw new Error("No PNG output template available");
 
+        // `_HIDDEN Legacy PNG Sequence` 默认 Post-Render Action=Import：
+        // 渲染时会尝试把渲出的 PNG 序列重新导入工程，触发 PNGIO 报错并让工程膨胀。
+        // 模板只负责提供 PNG 输出设置，后处理动作必须清掉。
+        try {
+            outputModule.setSettings({ "Post-Render Action": "None" });
+        } catch (ePostRender) {}
+
         var neutralTemp = new Folder("C:/Windows/Temp");
         if (!neutralTemp.exists) neutralTemp = Folder.temp;
         outputModule.file = new File(neutralTemp.fsName + "/DreamEngine_template_[####].png");

@@ -108,6 +108,22 @@ var AEV_PreviewGen = (function () {
         return null;
     }
 
+    /**
+     * 随包模板用的 `_HIDDEN Legacy PNG Sequence` 自带 Post-Render Action=Import：
+     * AE 渲完会把刚写出的 PNG 序列重新导入工程。每渲一条就多一份素材，
+     * 插件批量预览几百条后工程越滚越大；重新导入还要创建 PNGIO，
+     * 部分 AE 版本/色彩配置下会弹「AEGP Plugin PNGIO Support: unable to create PNGIO」。
+     * 预览只需要 PNG 落盘，显式把后处理动作关掉（setSettings 只改传入的字段）。
+     */
+    function disablePostRenderImport(outputModule) {
+        if (!outputModule || !outputModule.getSettings || !outputModule.setSettings) return;
+        try {
+            var settings = outputModule.getSettings();
+            if (settings && String(settings["Post-Render Action"] || "") === "None") return;
+            outputModule.setSettings({ "Post-Render Action": "None" });
+        } catch (eSet) {}
+    }
+
     /** 标准素材场景：深色底 + 青色块 + 暖色块 + 文字，能同时体现模糊、发光、变形、调色。
      *  注意：addSolid 的 width/height 必须是整数，AE 2021 会以
      *  "151.04 不是整数" 直接抛错，所以比例尺寸一律 Math.round。
@@ -213,7 +229,7 @@ var AEV_PreviewGen = (function () {
         var source = File.openDialog("选择效果预览背景");
         if (!source) return '{"status":"cancelled"}';
         var name = String(source.name || "");
-        if (!/\.(png|jpe?g|bmp|tiff?)$/i.test(name)) {
+        if (!/\.(png|jpe?g|bmp|tiff?|gif)$/i.test(name)) {
             return result("error", [["reason", "unsupported_image"]]);
         }
 
@@ -317,6 +333,15 @@ var AEV_PreviewGen = (function () {
                 }
             }
         } catch (eRq) {}
+        // 专用离线实例：每批结束后清一次 AE 内存缓存（图像 / 撤销栈）。
+        // 用户正在用的 AE 里绝不能做这件事（会清掉他自己的缓存与撤销历史）。
+        if (dedicatedTemplate) {
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.purgeCaches) {
+                    AEV_Assets.purgeCaches();
+                }
+            } catch (ePurge) {}
+        }
         return '{"removed":' + removed + ',"failed":' + failed + "}";
     }
 
@@ -549,10 +574,10 @@ var AEV_PreviewGen = (function () {
 
                 // 场景决定临时合成怎么搭（设计文档 §4.3 的八类枚举）：
                 //   文本类必须落在文本层，否则文本效果静默失效；
-                //   两层输入类必须在下面垫背景 + 高对比图案，否则效果加上了但画面不变。
-                // AE 里图层 1 在最上面，后 add 的盖在前面，所以按「背景 → 图案 → 效果层」
-                // 的顺序添加，就得到 [effect, pattern, bg] 这个目标叠层。
-                var layout = { base: "photo", needBg: false, needSource: false };
+                //   两层输入类必须在下面垫背景 + 第二输入，否则效果加上了但画面不变。
+                // AE 里图层 1 在最上面，后 add 的盖在前面，所以按「背景 → 第二输入 → 效果层」
+                // 的顺序添加，就得到 [effect, source, bg] 这个目标叠层。
+                var layout = { base: "photo", needBg: false, needSource: false, sourceKind: "pattern" };
                 var category = categoryForMatchName(matchName);
                 if (typeof AEV_Recipe !== "undefined") {
                     layout = AEV_Recipe.layoutFor(AEV_Recipe.sceneFor(matchName, category));
@@ -564,7 +589,10 @@ var AEV_PreviewGen = (function () {
                     cell.layers.add(sceneOf("solid"));
                 }
                 if (layout.needSource) {
-                    var sourceLayer = cell.layers.add(sceneOf("pattern"));
+                    // 第二输入默认是高对比图案（置换图/复合模糊）；转场用第二张照片，
+                    // 擦除后露出的背景和前景是两幅不同画面，预览才直观。
+                    var sourceKind = layout.sourceKind || "pattern";
+                    var sourceLayer = cell.layers.add(sceneOf(sourceKind));
                     // 第二输入层必须关掉可见性——这是 AE 里用置换/遮罩图层的标准做法：
                     // 它只作为输入参与运算，不该出现在画面上。留着可见会把效果结果盖住。
                     try {
@@ -708,6 +736,9 @@ var AEV_PreviewGen = (function () {
                     throw new Error("no_png_template");
                 }
             }
+            // 模板（尤其 _HIDDEN Legacy PNG Sequence）默认会 Import 渲出的 PNG 序列，
+            // 必须关掉：否则每渲一条都往工程里塞素材，还会触发 PNGIO 报错。
+            disablePostRenderImport(outputModule);
             // 模板队列可能处于 DONE；必须先 requeue，DONE 状态禁止改 file。
             queueItem.render = true;
 
@@ -732,6 +763,11 @@ var AEV_PreviewGen = (function () {
             queueItem.timeSpanStart = requestedStart;
             queueItem.timeSpanDuration = durationSeconds;
 
+            // 模板队列项在专用渲染实例里是 render=false（只用来继承输出设置）。
+            // duplicate 出来的项若只写 render=true，AE 2021 不会真正入队（实测 0 帧），
+            // 必须像 preset_preview 一样先 false 再 true 触发 requeue。
+            queueItem.render = false;
+            queueItem.render = true;
             app.project.renderQueue.render();
 
             var files = [];
@@ -789,6 +825,14 @@ var AEV_PreviewGen = (function () {
             for (var f = 0; f < freshComps.length; f++) {
                 try { freshComps[f].remove(); } catch (eFresh) {}
             }
+            // getFresh 为自定义背景导入的 footage 不在 freshComps 里；临时合成
+            // 已经删掉，这一批的导入素材也可以立即释放（keepAssets 只保留会话
+            // 缓存，不影响本批临时素材）。
+            try {
+                if (typeof AEV_Assets !== "undefined" && AEV_Assets.disposeTemporary) {
+                    AEV_Assets.disposeTemporary();
+                }
+            } catch (eTemp) {}
             // 单批/离线渲染立即清理；面板批量生成延迟到整轮结束。
             if (!keepAssets) cleanupArtifacts(!!targetComp);
         }

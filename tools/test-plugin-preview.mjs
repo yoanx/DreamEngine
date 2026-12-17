@@ -593,7 +593,14 @@ test("插件效果复用随包 AEP 的 PNG 渲染队列，不依赖系统输出�
   assert.match(gen, /options\.targetComp/);
   assert.match(gen, /options\.targetQueueItem/);
   assert.match(gen, /targetQueueItem\.duplicate\(\)/);
+  // 随包模板的 _HIDDEN Legacy PNG Sequence 自带 Post-Render Action=Import：
+  // 渲完会把 PNG 序列重新导入工程（工程膨胀 + PNGIO 报错），必须显式关掉。
+  assert.match(gen, /function disablePostRenderImport\(/);
+  assert.match(gen, /"Post-Render Action": "None"/);
+  assert.match(gen, /disablePostRenderImport\(outputModule\)/);
   assert.match(gen, /queueItem\.render = true/);
+  // 模板队列项是 render=false，duplicate 后只写 render=true 在 AE 2021 不会入队（0 帧）
+  assert.match(gen, /queueItem\.render = false;[\s\S]{0,200}?queueItem\.render = true;[\s\S]{0,200}?renderQueue\.render\(\)/);
   assert.ok(
     gen.indexOf("queueItem.render = true") < gen.indexOf("outputModule.file ="),
     "复用已完成的模板队列时，必须先 requeue 再写输出路径",
@@ -629,6 +636,12 @@ test("随包 AEP 不包含任何外部文件素材，避免打开时弹缺失文
     ["DE_RENDER_TARGET"],
   );
   assert.equal(audit.compFrameRate, 24);
+
+  // 新生成的模板也要清掉 Post-Render Action=Import，否则渲染后 AE 会把
+  // PNG 序列重新导入工程（工程膨胀 + 部分版本弹 unable to create PNGIO）。
+  const builder = read("tools/build_png_template.jsx");
+  assert.match(builder, /outputModule\.setSettings\(/);
+  assert.match(builder, /"Post-Render Action": "None"/);
 });
 
 test("依赖外部渲染器的效果（CINEMA 4D / Element 3D）不参与预览", () => {
