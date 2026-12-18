@@ -5,15 +5,37 @@ const path = require("node:path");
 
 const app = fs.readFileSync(path.resolve(__dirname, "../renderer/app.js"), "utf8");
 
-test("框选取消恢复拖动前的选择，普通拖动只在命中卡片上重建", () => {
+test("框选默认累加：保留拖动前的选择并并入命中卡片，Esc 取消恢复原选择", () => {
   assert.match(app, /const append = event\.ctrlKey \|\| event\.shiftKey;/);
   assert.match(app, /const baseSelection = new Map\(state\.presetSelection\);/);
   assert.doesNotMatch(app, /const baseSelection = append \?/);
-  assert.match(app, /state\.presetSelection = marquee\.append \? new Map\(marquee\.baseSelection\) : new Map\(\);/);
+  assert.match(app, /state\.presetSelection = new Map\(marquee\.baseSelection\);/);
+  assert.doesNotMatch(app, /marquee\.append \? new Map\(marquee\.baseSelection\) : new Map\(\)/);
   assert.match(
     app,
     /function cancelPresetMarquee\(\)[\s\S]*state\.presetSelection = new Map\(marquee\.baseSelection\);[\s\S]*state\.presetMarquee = null;[\s\S]*updatePresetSelectionUI\(\);[\s\S]*setStatus\(/,
   );
+});
+
+test("空白处单击清空选择，拖动与 Ctrl/Shift 不误清空", () => {
+  assert.match(app, /const PRESET_MARQUEE_CLICK_SLOP = 4;/);
+  assert.match(
+    app,
+    /if \(moved < PRESET_MARQUEE_CLICK_SLOP && !marquee\.append\) \{[\s\S]*state\.presetSelection = new Map\(\);[\s\S]*finishPresetMarquee\(event\.pointerId\);/,
+  );
+  assert.match(app, /function clearPresetSelection\(\)/);
+});
+
+test("框选可从列表容器空白处起框，不抢占卡片、控件、分类栏与滚动条", () => {
+  assert.match(app, /const surface = grid\.closest\("\.preset-layout"\) \|\| grid;/);
+  assert.match(app, /surface\.addEventListener\("pointerdown"/);
+  assert.match(app, /surface\.addEventListener\("pointermove"/);
+  assert.match(app, /surface\.addEventListener\("pointerup"/);
+  assert.match(app, /function isPresetMarqueeBlockedTarget\(target\)/);
+  assert.match(app, /\.card, \.preset-sidebar, \.sidebar-resizer, \.toolbar, \.selection-bar, /);
+  assert.match(app, /function pointerOnElementScrollbar\(event, element\)/);
+  assert.match(app, /if \(pointerOnElementScrollbar\(event, grid\)\) return;/);
+  assert.match(app, /if \(event\.pointerType === "touch"\) return;/);
 });
 
 test("框选几何使用按下时的 client 坐标，不随网格位移跳动", () => {

@@ -1503,8 +1503,40 @@ function clearPresetSelection() {
   setStatus("已清空预设选择");
 }
 
+/* 空白处按下后移动不超过这个距离仍算单击（用于点击空白清空选择）。 */
+const PRESET_MARQUEE_CLICK_SLOP = 4;
+
 function rectsIntersect(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/* 点落在元素的滚动条上时交还给原生滚动条，不开始框选。 */
+function pointerOnElementScrollbar(event, element) {
+  const rect = element.getBoundingClientRect();
+  if (
+    event.clientX < rect.left ||
+    event.clientX > rect.right ||
+    event.clientY < rect.top ||
+    event.clientY > rect.bottom
+  ) {
+    return false;
+  }
+  const x = event.clientX - rect.left;
+  const y = event.clientY - rect.top;
+  const hasVertical = element.offsetWidth - element.clientWidth > 0;
+  const hasHorizontal = element.offsetHeight - element.clientHeight > 0;
+  if (hasVertical && x >= element.clientLeft + element.clientWidth) return true;
+  if (hasHorizontal && y >= element.clientTop + element.clientHeight) return true;
+  return false;
+}
+
+/* 卡片、控件、分类栏与工具条保持原有交互，只有列表容器的空白区域可以起框。 */
+function isPresetMarqueeBlockedTarget(target) {
+  if (!target || !target.closest) return false;
+  return !!target.closest(
+    ".card, .preset-sidebar, .sidebar-resizer, .toolbar, .selection-bar, " +
+      "button, input, label, a, select, textarea, summary, [role='button']",
+  );
 }
 
 function normalizedMarqueeRect(startX, startY, endX, endY) {
@@ -1520,8 +1552,8 @@ function updatePresetMarqueeSelection(grid, marqueeRect) {
   const marquee = state.presetMarquee;
   if (!marquee) return;
 
-  /* 普通拖动只保留命中卡片；按住 Ctrl/Shift 时在原选择上追加。 */
-  state.presetSelection = marquee.append ? new Map(marquee.baseSelection) : new Map();
+  /* 框选默认累加：保留本次拖动开始前的选择，再并入框到的卡片；Ctrl/Shift 同样按追加处理。 */
+  state.presetSelection = new Map(marquee.baseSelection);
   for (const card of grid.querySelectorAll(".card")) {
     if (!rectsIntersect(card.getBoundingClientRect(), marqueeRect)) continue;
     const path = card.dataset.path || "";
@@ -1567,12 +1599,17 @@ function finishPresetMarquee(pointerId) {
 
 function bindPresetMarquee(grid) {
   if (!grid) return;
+  /* 监听挂在预设库容器上：网格四周的缝隙、padding 与空白处都能起框。 */
+  const surface = grid.closest(".preset-layout") || grid;
 
-  grid.addEventListener("pointerdown", (event) => {
+  surface.addEventListener("pointerdown", (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     if (state.view !== "presets") return;
+    if (event.pointerType === "touch") return;
+    if (grid.hidden) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target && target.closest(".card, button, input, label, a")) return;
+    if (isPresetMarqueeBlockedTarget(target)) return;
+    if (pointerOnElementScrollbar(event, grid)) return;
 
     event.preventDefault();
     const gridRect = grid.getBoundingClientRect();
@@ -1609,7 +1646,7 @@ function bindPresetMarquee(grid) {
     if (grid.setPointerCapture) grid.setPointerCapture(event.pointerId);
   });
 
-  grid.addEventListener("pointermove", (event) => {
+  surface.addEventListener("pointermove", (event) => {
     const marquee = state.presetMarquee;
     if (!marquee || marquee.pointerId !== event.pointerId) return;
     event.preventDefault();
@@ -1633,9 +1670,17 @@ function bindPresetMarquee(grid) {
     updatePresetMarqueeSelection(grid, viewportRect);
   });
 
-  grid.addEventListener("pointerup", (event) => {
-    if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
-      const marquee = state.presetMarquee;
+  surface.addEventListener("pointerup", (event) => {
+    const marquee = state.presetMarquee;
+    if (!marquee || marquee.pointerId !== event.pointerId) return;
+    const moved = Math.max(
+      Math.abs(event.clientX - marquee.startClientX),
+      Math.abs(event.clientY - marquee.startClientY),
+    );
+    if (moved < PRESET_MARQUEE_CLICK_SLOP && !marquee.append) {
+      /* 在空白处单击（没有拖动）：显式清空选择。 */
+      state.presetSelection = new Map();
+    } else {
       updatePresetMarqueeSelection(
         grid,
         normalizedMarqueeRect(
@@ -1645,10 +1690,10 @@ function bindPresetMarquee(grid) {
           event.clientY,
         ),
       );
-      finishPresetMarquee(event.pointerId);
     }
+    finishPresetMarquee(event.pointerId);
   });
-  grid.addEventListener("pointercancel", (event) => {
+  surface.addEventListener("pointercancel", (event) => {
     if (state.presetMarquee && state.presetMarquee.pointerId === event.pointerId) {
       cancelPresetMarquee();
     }
