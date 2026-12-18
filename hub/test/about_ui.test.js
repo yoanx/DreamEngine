@@ -41,7 +41,11 @@ test("设置页左半直接嵌入原 aboutDialog 的详情/关于内容", () => 
   }
   assert.doesNotMatch(detail, /about-tagline|AE 效果 \/ 预设 \/ 曲线 \/ 素材/, "详情区不再展示功能概述");
   assert.match(detail, /id="aboutTitle">DreamEngine<\/h2>[\s\S]*id="aboutVersion">v0\.3\.6</, "名称下方应紧跟版本号");
-  assert.match(detail, /id="aboutVersion">v0\.3\.6<\/span>[\s\S]*id="aboutCheckUpdate"/, "检查更新应位于版本附近/下方");
+  assert.match(
+    detail,
+    /class="about-version-row"[\s\S]*id="aboutVersion">v0\.3\.6<\/span>[\s\S]*id="aboutCheckUpdate"[\s\S]*<\/div>\s*<small id="aboutUpdateStatus"/,
+    "版本号与检查更新应在同一行（版本号在左、检查更新紧邻其右），状态文案在其下方",
+  );
   assert.match(detail, /id="aboutUpdateStatus"/, "保留检查更新状态文案");
   assert.match(about, /\["aboutDouyin", "aboutGithub"\]/);
   assert.match(about, /byId\("aboutCopyQq"\)/);
@@ -63,6 +67,11 @@ test("设置页左半与右侧统一底色并居中对称排布", () => {
   assert.match(block, /border-right:\s*1px solid var\(--border\)/, "保留细分隔线");
   assert.match(redesign, /#viewSettings \.settings-about \.about-identity\s*\{[^}]*flex-direction:\s*column/s);
   assert.match(redesign, /#viewSettings \.settings-about \.about-update\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(
+    redesign,
+    /#viewSettings \.settings-about \.about-version-row\s*\{[^}]*display:\s*flex[^}]*align-items:\s*center[^}]*justify-content:\s*center[^}]*gap:\s*10px/s,
+    "版本号与检查更新同一行居中排布",
+  );
   assert.match(redesign, /#viewSettings \.settings-about \.about-links\s*\{[^}]*max-width:\s*300px/s);
   assert.match(redesign, /#viewSettings \.settings-about \.about-link\s*\{[^}]*border-bottom:\s*1px solid var\(--border\)/s);
 });

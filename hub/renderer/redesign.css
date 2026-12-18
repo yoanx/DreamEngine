@@ -620,10 +620,17 @@ body, .topbar, .tabs, .statusbar { background: #000; }
   font-weight: 650;
   line-height: 1.25;
 }
+#viewSettings .settings-about .about-version-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
 #viewSettings .settings-about .about-version {
-  margin-top: 4px;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
 }
 #viewSettings .settings-about .about-update {
   flex-direction: column;
