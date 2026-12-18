@@ -25,9 +25,24 @@ test("空白处单击清空选择，拖动与 Ctrl/Shift 不误清空", () => {
   assert.match(app, /const PRESET_MARQUEE_CLICK_SLOP = 4;/);
   assert.match(
     app,
-    /if \(moved < PRESET_MARQUEE_CLICK_SLOP && !marquee\.append\) \{[\s\S]*state\.presetSelection = new Map\(\);[\s\S]*finishPresetMarquee\(event\.pointerId\);/,
+    /if \(moved < PRESET_MARQUEE_CLICK_SLOP\) \{[\s\S]*if \(marquee\.fromCard\) \{[\s\S]*state\.presetSelection = new Map\(marquee\.baseSelection\);[\s\S]*\} else if \(!marquee\.append\) \{[\s\S]*state\.presetSelection = new Map\(\);[\s\S]*finishPresetMarquee\(event\.pointerId\);/,
   );
   assert.match(app, /function clearPresetSelection\(\)/);
+});
+
+test("卡片长按进入框选：提前松开仍是普通点击，长按后拦截 click 且支持 Esc 取消", () => {
+  assert.match(app, /const PRESET_MARQUEE_HOLD_MS = 400;/);
+  assert.match(app, /const PRESET_MARQUEE_HOLD_SLOP = 6;/);
+  assert.match(app, /presetMarqueeHold: null,/);
+  assert.match(app, /presetMarqueeClickGuard: "",/);
+  assert.match(app, /function cancelPresetMarqueeHold\(suppressClick\)/);
+  assert.match(app, /window\.addEventListener\("pointermove", hold\.onMove, true\);/);
+  assert.match(app, /window\.addEventListener\("pointerup", hold\.onEnd, true\);/);
+  assert.match(app, /window\.addEventListener\("wheel", hold\.onCancel, true\);/);
+  assert.match(app, /state\.presetMarqueeClickGuard = hold\.cardPath;/);
+  assert.match(app, /fromCard: true,/);
+  assert.match(app, /if \(state\.presetMarqueeClickGuard && state\.presetMarqueeClickGuard === item\.path\)/);
+  assert.match(app, /if \(event\.key === "Escape" && state\.presetMarqueeHold\) cancelPresetMarqueeHold\(true\);/);
 });
 
 test("框选可从列表容器空白处起框，不抢占卡片、控件、分类栏与滚动条", () => {
