@@ -95,11 +95,12 @@ test("设置页右半保留全部原有设置项并独立纵向滚动", () => {
     "setPreviewRoot", "setPreviewSize", "btnChoosePreviewRoot", "btnResetPreviewRoot", "btnOpenPreviewRoot",
     "setPresets", "setPresetSize", "btnChoosePresetRoot", "btnResetPresetRoot", "btnOpenPresets",
     "setExtVersion", "btnOpenBg", "btnOpenProbe", "btnOpenExt",
+    "setPanelReinstallStatus", "btnReinstallPanel",
     "setAeGuard",
   ]) {
     assert.match(panels, new RegExp(`id="${id}"`), `设置区缺少 ${id}`);
   }
-  assert.equal((panels.match(/<div class="panel">/g) || []).length, 7, "右半设置区应保留 7 个设置分区");
+  assert.equal((panels.match(/<div class="panel">/g) || []).length, 8, "右半设置区应保留 8 个设置分区");
   assert.match(redesign, /#viewSettings:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/s);
   assert.match(redesign, /#viewSettings \.settings-panels\s*\{[^}]*overflow-y:\s*auto/s);
   assert.match(redesign, /#viewSettings \.settings-panels\s*\{[^}]*overflow-x:\s*hidden/s);

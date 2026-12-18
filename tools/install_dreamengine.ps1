@@ -12,11 +12,14 @@
 #   升级       powershell -ExecutionPolicy RemoteSigned -File .\install.ps1
 #   清空重装   ... -Fresh          （会删掉用户生成的预览，需二次确认）
 #   换新版 L1  ... -UpdateL1       （备份现有索引后部署包内内置包）
+#   仅重装面板 ... -PanelOnly      （覆盖面板与 tools，保留用户数据，不动预览包）
 #   只看结果   ... -WhatIf
 # ============================================================
 param(
   [string]$Source = "",
   [string]$Target = "",
+  [string]$ToolsSource = "",
+  [switch]$PanelOnly,
   [switch]$Fresh,
   [switch]$UpdateL1,
   [switch]$NoDebugMode,
@@ -65,10 +68,18 @@ if (-not (Test-Path $Source)) { Fail "找不到安装源目录：$Source" }
 $Source = (Resolve-Path $Source).Path
 
 $extSrc   = Join-Path $Source "extension"
+# 开发模式：Source 可以直接指向仓库里的 CEP 扩展目录（cep/com.dreamengine.panel）
+if (-not (Test-Path (Join-Path $extSrc "index.html")) -and (Test-Path (Join-Path $Source "index.html"))) {
+  $extSrc = $Source
+}
 $l1Src    = Join-Path $Source "l1"
 $presetBundleSrc = Join-Path $Source "presets"
 $previewsSrc = Join-Path $Source "previews"
 $toolsSrc = Join-Path $Source "tools"
+if ($ToolsSource) { $toolsSrc = $ToolsSource }
+if ($PanelOnly -and -not (Test-Path -LiteralPath $toolsSrc)) {
+  Fail "安装源不完整：缺少 tools 目录（$toolsSrc）"
+}
 $docs     = [Environment]::GetFolderPath("MyDocuments")
 $userRoot = Join-Path $docs "DreamEngine"
 $userPresets = Join-Path $userRoot "presets"
@@ -179,7 +190,9 @@ if (Test-Path $dataDst) {
 if (-not $WhatIf) {
   New-Item -ItemType Directory -Force -Path $Target | Out-Null
   New-Item -ItemType Directory -Force -Path $dataDst | Out-Null
-  New-Item -ItemType Directory -Force -Path $userPresets | Out-Null
+  if (-not $PanelOnly) {
+    New-Item -ItemType Directory -Force -Path $userPresets | Out-Null
+  }
   Copy-Item -Path (Join-Path $extSrc "*") -Destination $Target -Recurse -Force
 }
 Say "扩展本体已部署" "Green"
@@ -210,7 +223,9 @@ if (-not (Test-Path -LiteralPath $l1EffectsSrc)) {
 }
 $l1HasFrameSequences = Test-Path (Join-Path $l1EffectsSrc "webp\builtin\frames")
 
-if (-not (Test-Path $l1ManifestSrc)) {
+if ($PanelOnly) {
+  Say "仅重装面板：跳过内置预览部署" "Gray"
+} elseif (-not (Test-Path $l1ManifestSrc)) {
   Say "包里没有 l1 目录，跳过内置预览部署" "Yellow"
 } elseif (-not $WhatIf) {
   New-Item -ItemType Directory -Force -Path (Join-Path $dataDst "thumbs") | Out-Null
@@ -279,7 +294,9 @@ if (-not (Test-Path $l1ManifestSrc)) {
 # ---------- 6.4 内置预设预览包（静态 WebP 帧序列） ----------
 # 安装包里的 615 个 AE 自带预设预览放在独立的 bundled 目录，
 # 用户现场渲染的预览仍保留在 previews/presets 下，二者通过索引合并。
-if (-not (Test-Path -LiteralPath $presetBundleSrc)) {
+if ($PanelOnly) {
+  Say "仅重装面板：跳过内置预设预览部署" "Gray"
+} elseif (-not (Test-Path -LiteralPath $presetBundleSrc)) {
   Say "包里没有预设预览包，跳过内置预设预览部署" "Yellow"
 } elseif (-not $WhatIf) {
   $bundledManifestSrc = Join-Path $presetBundleSrc "manifest.json"
@@ -320,7 +337,7 @@ if (Test-Path -LiteralPath $devMigration) {
 } elseif (-not (Test-Path -LiteralPath $migrationScript)) {
   $migrationScript = Join-Path $toolsSrc "migrate_previews.ps1"
 }
-if (-not $WhatIf) {
+if (-not $WhatIf -and -not $PanelOnly) {
   if (Test-Path -LiteralPath $migrationScript) {
     try {
       & $migrationScript -DataDir $dataDst -Quiet
@@ -352,7 +369,9 @@ if (-not (Test-Path -LiteralPath $permissionScript)) {
 if (-not (Test-Path -LiteralPath $permissionScript)) {
   $permissionScript = Join-Path (Split-Path -Parent $PSScriptRoot) "hub\installer\check_ae_script_permission.ps1"
 }
-if (Test-Path -LiteralPath $permissionScript) {
+if ($PanelOnly) {
+  # 仅重装面板：不改写 AE 脚本权限检测报告
+} elseif (Test-Path -LiteralPath $permissionScript) {
   if ($WhatIf) {
     & $permissionScript
   } else {

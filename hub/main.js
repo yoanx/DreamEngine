@@ -23,6 +23,7 @@ const customPreviews = require("./core/custom_previews");
 const customPreviewImport = require("./core/custom_preview_import");
 const uiPrefs = require("./core/ui_prefs");
 const install = require("./core/install");
+const panelReinstall = require("./core/panel_reinstall");
 const { RenderJob } = require("./core/render");
 const { mergePresetPreviews } = require("./core/preset_anim_merger");
 const { PluginEffectJob } = require("./core/effect_render");
@@ -61,6 +62,7 @@ let guardJob = null;
 let dumpContext = { ae: "", aeVersion: "", aeMajor: 0 };
 let customPreviewJob = null;
 let previewBuildRunning = false;
+let panelReinstallRunning = false;
 let previewBuildQueued = false;
 let previewBuildLastKey = "";
 // 属性缓存模块由数据面提交引入；未安装时 UI 会收到 not_wired，不崩
@@ -691,6 +693,28 @@ function registerIpc() {
     }
     shell.openPath(paths.effectParamsRoot);
     return true;
+  });
+
+  /* 重装 AE 面板：复用 install_dreamengine.ps1 -PanelOnly，保留 data/ 与用户库 */
+  ipcMain.handle("panel:reinstall", async () => {
+    if (panelReinstallRunning) return { ok: false, reason: "busy" };
+    panelReinstallRunning = true;
+    try {
+      const result = await panelReinstall.reinstallPanel(paths, {
+        isPackaged: app.isPackaged,
+        resourcesPath: process.resourcesPath,
+        repoRoot: path.join(__dirname, ".."),
+      });
+      if (result.ok) {
+        invalidateSnapshotCache();
+        result.status = install.status(paths);
+      }
+      return result;
+    } catch (error) {
+      return { ok: false, reason: "error", detail: String((error && error.message) || error) };
+    } finally {
+      panelReinstallRunning = false;
+    }
   });
 
   /* 面板界面偏好（语言）：面板没有设置页，统一在这里改 */

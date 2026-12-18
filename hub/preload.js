@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld("hub", {
   choosePresetRoot: () => ipcRenderer.invoke("preset-root:choose"),
   resetPresetRoot: () => ipcRenderer.invoke("preset-root:reset"),
   openEffectParamsDir: () => ipcRenderer.invoke("settings:openEffectParams"),
+  /* 重装 AE 面板：覆盖面板程序与 tools，保留用户数据 */
+  reinstallPanel: () => ipcRenderer.invoke("panel:reinstall"),
   /* 面板界面偏好：面板没有设置页，语言在这里统一改 */
   readUiPrefs: () => ipcRenderer.invoke("ui-prefs:read"),
   setPanelLanguage: (lang) => ipcRenderer.invoke("ui-prefs:setPanelLang", lang),

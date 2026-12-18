@@ -541,6 +541,15 @@
         </div>
 
         <div class="panel">
+          <div class="panel-title">AE 面板</div>
+          <div class="kv"><span>重装状态</span><code id="setPanelReinstallStatus">尚未重装</code></div>
+          <div class="panel-row actions">
+            <button class="btn" id="btnReinstallPanel" type="button"
+                    title="用当前 Hub 自带的面板文件覆盖 CEP 扩展目录中的面板程序与工具，保留预设、预览和索引等用户数据">重装 AE 面板</button>
+          </div>
+        </div>
+
+        <div class="panel">
           <div class="panel-title">外观</div>
           <div class="kv">
             <span>界面语言</span>
@@ -623,6 +632,7 @@
         <ul>
           <li><b>After Effects</b>：Hub 会自动检测 AE；装在自定义目录时，点「选择 AfterFX.exe」手动指定。</li>
           <li><b>同步 AE 预设 / 同步 AE 分类</b>：建立 AE 安装预设和插件效果的索引。</li>
+          <li><b>重装 AE 面板</b>：面板文件缺失或损坏时，用当前 Hub 自带的面板程序和工具覆盖重装；预设、预览和索引等用户数据会保留。</li>
           <li><b>预览产物</b>：默认位于扩展数据目录，可在「设置 → 预览产物」切换统一根目录，效果和预设共用。</li>
           <li><b>预设库位置</b>：可把用户预设库放到其他磁盘，切换时自动迁移现有预设。</li>
           <li><b>外观</b>：界面语言（中文 / English）、主题（深色 / 浅色）和卡片呈现方式 Hub 与面板共用。</li>
@@ -781,6 +791,17 @@
     <div class="modal-actions">
       <button class="btn" id="presetDeleteCancel" type="button">取消</button>
       <button class="btn danger" id="presetDeleteConfirm" type="button">删除</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-mask" id="panelReinstallDialog" hidden>
+  <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="panelReinstallTitle">
+    <h3 id="panelReinstallTitle">重装 AE 面板</h3>
+    <p>将用当前 Hub 自带的面板文件覆盖 CEP 扩展目录中的面板程序和工具，并确保 CEP 调试模式已开启。你的预设、预览和索引等用户数据会保留。</p>
+    <div class="modal-actions">
+      <button class="btn" id="panelReinstallCancel" type="button">取消</button>
+      <button class="btn primary" id="panelReinstallConfirm" type="button">重装</button>
     </div>
   </div>
 </div>

@@ -52,6 +52,7 @@ const state = {
   presetFolderCollapsed: {},
   categoryEditorMode: "create",
   categoryEditingId: "",
+  panelReinstalling: false,
 };
 
 /* ---------- 工具 ---------- */
@@ -405,6 +406,7 @@ function setView(name) {
   if (target !== "presets") closePresetDelete();
   if (target !== "presets") closePresetRename();
   if (target !== "effects") closeEffectExportDialog();
+  if (target !== "settings") closePanelReinstallDialog();
   if (target !== "presets") hideCategoryMenu();
   if (target !== "presets" && state.presetHoverStop) state.presetHoverStop();
 }
@@ -3039,6 +3041,84 @@ function revealSettingPath(id) {
   window.hub.reveal(target);
 }
 
+/* ---------- 重装 AE 面板 ---------- */
+
+function setPanelReinstallStatus(text, isError) {
+  const node = $("setPanelReinstallStatus");
+  if (!node) return;
+  node.textContent = window.AEV_HubI18n ? window.AEV_HubI18n.t(text) : text;
+  node.style.color = isError ? "var(--danger)" : "";
+}
+
+function openPanelReinstallDialog() {
+  if (state.panelReinstalling) return;
+  const dialog = $("panelReinstallDialog");
+  if (!dialog) return;
+  dialog.hidden = false;
+  $("panelReinstallCancel").focus();
+}
+
+function closePanelReinstallDialog() {
+  const dialog = $("panelReinstallDialog");
+  if (!dialog || dialog.hidden) return;
+  dialog.hidden = true;
+}
+
+function panelReinstallFailureText(result) {
+  const reason = String((result && result.reason) || "");
+  const detail = String((result && result.detail) || "").trim();
+  if (reason === "busy") return "已有重装任务正在进行";
+  if (reason === "source_missing") return "找不到 Hub 自带的面板资源，请重新安装 Hub";
+  if (reason === "unsupported_platform") return "仅支持在 Windows 上重装 AE 面板";
+  if (reason === "timeout") return "重装超时，请关闭 After Effects 后重试";
+  if (reason === "installer_failed" && !detail) return "重装失败，请关闭 After Effects 后重试";
+  return "重装失败：" + (detail || reason || "未知原因");
+}
+
+async function confirmPanelReinstall() {
+  if (state.panelReinstalling) return;
+  closePanelReinstallDialog();
+  if (!hubHas("reinstallPanel")) {
+    setPanelReinstallStatus("当前 Hub 版本不支持重装面板", true);
+    setStatus("当前 Hub 版本不支持重装面板", true);
+    return;
+  }
+  state.panelReinstalling = true;
+  const button = $("btnReinstallPanel");
+  if (button) {
+    button.disabled = true;
+    button.textContent = window.AEV_HubI18n ? window.AEV_HubI18n.t("正在重装…") : "正在重装…";
+  }
+  setPanelReinstallStatus("正在重装 AE 面板…");
+  setStatus("正在重装 AE 面板…");
+  try {
+    const result = await window.hub.reinstallPanel();
+    if (result && result.ok) {
+      setPanelReinstallStatus("面板已重装");
+      setStatus("AE 面板已重装，重新打开 AE 面板即可生效");
+      try {
+        await refreshAeState();
+      } catch {
+        /* 刷新快照失败不影响重装结果 */
+      }
+    } else {
+      const message = panelReinstallFailureText(result);
+      setPanelReinstallStatus(message, true);
+      setStatus(message, true);
+    }
+  } catch (error) {
+    const message = "重装失败：" + String((error && error.message) || error);
+    setPanelReinstallStatus(message, true);
+    setStatus(message, true);
+  } finally {
+    state.panelReinstalling = false;
+    if (button) {
+      button.disabled = false;
+      button.textContent = "重装 AE 面板";
+    }
+  }
+}
+
 function formatSyncTime(iso) {
   const time = Date.parse(String(iso || ""));
   if (!Number.isFinite(time)) return "";
@@ -3544,10 +3624,12 @@ function bind() {
     trapModalFocus(event, $("presetDeleteDialog"));
     trapModalFocus(event, $("presetRenameDialog"));
     trapModalFocus(event, $("presetPreviewDialog"));
+    trapModalFocus(event, $("panelReinstallDialog"));
     if (event.key === "Escape" && state.presetMarquee) cancelPresetMarquee();
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
+    if (event.key === "Escape" && !$("panelReinstallDialog").hidden) closePanelReinstallDialog();
     if (event.key === "Escape") hideCategoryMenu();
     if (event.key === "Escape") closeToolbarMenus();
     if (event.key === "Escape" && !$("libraryInspector").hidden) hideInspector();
@@ -3647,6 +3729,12 @@ function bind() {
   });
 
   $("btnOpenExt").addEventListener("click", () => revealSettingPath("btnOpenExt"));
+  $("btnReinstallPanel").addEventListener("click", openPanelReinstallDialog);
+  $("panelReinstallCancel").addEventListener("click", closePanelReinstallDialog);
+  $("panelReinstallConfirm").addEventListener("click", confirmPanelReinstall);
+  $("panelReinstallDialog").addEventListener("mousedown", (event) => {
+    if (event.target === $("panelReinstallDialog")) closePanelReinstallDialog();
+  });
   $("btnOpenPresets").addEventListener("click", () => window.hub.reveal($("setPresets").textContent));
   $("btnOpenBg").addEventListener("click", () => revealSettingPath("btnOpenBg"));
   $("btnOpenProbe").addEventListener("click", () => revealSettingPath("btnOpenProbe"));
