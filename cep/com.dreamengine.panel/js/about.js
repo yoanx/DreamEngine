@@ -55,14 +55,10 @@ var AEV_About = (function () {
 
   function setOpen(open) {
     var dialog = byId("aboutDialog");
-    var trigger = byId("brandMark");
-    if (!dialog || !trigger) return;
+    if (!dialog) return;
     dialog.hidden = !open;
-    trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
       byId("aboutClose").focus();
-    } else {
-      trigger.focus();
     }
   }
 
@@ -83,13 +79,9 @@ var AEV_About = (function () {
   }
 
   function init() {
-    var trigger = byId("brandMark");
     var dialog = byId("aboutDialog");
-    if (!trigger || !dialog) return;
+    if (!dialog) return;
 
-    trigger.addEventListener("click", function () {
-      setOpen(dialog.hidden);
-    });
     byId("aboutClose").addEventListener("click", function () {
       setOpen(false);
     });

@@ -200,13 +200,15 @@ body {
 
 #viewSettings:not([hidden]) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  align-content: start;
-  padding-bottom: 20px;
-  overflow: auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 32px;
+  align-items: stretch;
+  min-height: 0;
+  padding: 0 0 20px;
+  overflow: hidden;
 }
-#viewSettings .panel { margin: 0; border-radius: 14px; background: var(--surface); }
+#viewSettings .panel { margin: 0; }
 
 .preset-layout {
   gap: 16px;
@@ -492,7 +494,7 @@ body {
   .category-item { white-space: nowrap; }
   .filter-chips { display: none; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
-  #viewSettings:not([hidden]) { grid-template-columns: 1fr; }
+  #viewSettings:not([hidden]) { gap: 20px; }
 }
 @media (max-width: 720px) {
   .toolbar { flex-wrap: wrap; }
@@ -569,8 +571,31 @@ body, .topbar, .tabs, .statusbar { background: #000; }
 .filter-chip.active { border-bottom-color: var(--accent); background: transparent; color: var(--text); }
 .selection-bar { padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
 
-/* 设置页：靠留白和细分隔线分区，不使用卡片容器 */
-#viewSettings:not([hidden]) { gap: 26px 36px; }
+/* 设置页：左半嵌入详情/关于，右半保留全部设置项并独立滚动 */
+#viewSettings:not([hidden]) { gap: 32px; }
+#viewSettings .settings-about {
+  width: 100%;
+  max-width: none;
+  max-height: none;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+#viewSettings .settings-panels {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 26px;
+  align-content: start;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 0 6px 20px 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
 .panel { border: 0; border-radius: 0; background: transparent; }
 #viewSettings .panel { margin: 0; padding: 0 0 18px; border-bottom: 1px solid var(--border); background: transparent; }
 #viewSettings .panel-title { margin-bottom: 12px; color: var(--text); font-weight: 600; }

@@ -67,11 +67,15 @@ function rc(el, name) {
   return el.getBoundingClientRect();
 }
 var out = {};
-// 顶栏：gap 20，且 .view-switch 自身还有 margin-left:4 → 应为 24
-out.viewSwitch = Math.round(
-  rc(document.querySelector(".view-switch"), "view-switch").left -
-  rc(document.querySelector(".brand-name"), "brand-name").right
+// 顶栏：四个视图切换整行居中（标题绝对定位在左侧，不参与居中计算）
+var topbar = document.querySelector(".topbar");
+var topbarRect = rc(topbar, "topbar");
+var viewSwitchRect = rc(document.querySelector(".view-switch"), "view-switch");
+var brandRect = rc(document.querySelector(".brand-name"), "brand-name");
+out.centerDelta = Math.round(
+  (viewSwitchRect.left + viewSwitchRect.right) / 2 - (topbarRect.left + topbarRect.right) / 2
 );
+out.brandLeft = Math.round(brandRect.left - topbarRect.left);
 // 文件夹计数同样靠 auto 贴右
 var frow = document.getElementById("frow");
 out.countRight = Math.round(
@@ -99,7 +103,6 @@ const legacyHtml = `<!DOCTYPE html>
 </style></head>
 <body>
 <header class="topbar">
-  <button class="brand-mark" type="button">M</button>
   <span class="brand-name">DreamEngine</span>
   <nav class="view-switch"><button class="view-tab">效果</button><button class="view-tab">预设</button></nav>
 </header>
@@ -124,7 +127,8 @@ const legacy = runPage("flexgap", legacyHtml, (dom) => {
   return JSON.parse(text.slice(7));
 });
 
-assert.equal(legacy.viewSwitch, 24, `顶栏 view-switch 间距应为 20(gap)+4(自身 margin)=24，实得 ${legacy.viewSwitch}`);
+assert.equal(legacy.centerDelta, 0, `旧内核顶栏切换栏应整行居中（差值应为 0），实得 ${legacy.centerDelta}px`);
+assert.equal(legacy.brandLeft, 16, `旧内核顶栏标题应贴左 16px，实得 ${legacy.brandLeft}px`);
 assert.equal(legacy.countRight, 0, `文件夹计数应贴右（auto 未被覆盖），实得距右 ${legacy.countRight}px`);
 assert.equal(legacy.stemToExt, 4, `文件行 stem→ext 间距应为 4，实得 ${legacy.stemToExt}`);
 assert.equal(legacy.presetGap, 10, `preset-main 列方向间距应补到 10，实得 ${legacy.presetGap}`);

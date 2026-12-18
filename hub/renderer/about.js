@@ -90,46 +90,7 @@
     }
   }
 
-  function setOpen(open) {
-    const dialog = byId("aboutDialog");
-    const trigger = byId("brandMark");
-    if (!dialog || !trigger) return;
-    dialog.hidden = !open;
-    trigger.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) {
-      byId("aboutClose").focus();
-    } else {
-      trigger.focus();
-    }
-  }
-
-  function trapFocus(event) {
-    const dialog = byId("aboutDialog");
-    if (!dialog || dialog.hidden || event.key !== "Tab") return;
-    const items = dialog.querySelectorAll("button:not([disabled])");
-    if (!items.length) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
   function init() {
-    const trigger = byId("brandMark");
-    const dialog = byId("aboutDialog");
-    if (!trigger || !dialog) return;
-
-    trigger.addEventListener("click", () => setOpen(dialog.hidden));
-    byId("aboutClose").addEventListener("click", () => setOpen(false));
-    dialog.addEventListener("mousedown", (event) => {
-      if (event.target === dialog) setOpen(false);
-    });
-
     for (const id of ["aboutDouyin", "aboutGithub"]) {
       byId(id).addEventListener("click", (event) => {
         openExternal(event.currentTarget.dataset.url);
@@ -142,15 +103,6 @@
     });
     byId("aboutCheckUpdate").addEventListener("click", checkForUpdates);
 
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && !dialog.hidden) {
-        event.stopPropagation();
-        setOpen(false);
-      } else {
-        trapFocus(event);
-      }
-    });
-
     loadAppVersion();
   }
 
@@ -159,9 +111,4 @@
   } else {
     init();
   }
-
-  window.AEV_About = {
-    open: () => setOpen(true),
-    close: () => setOpen(false),
-  };
 })();

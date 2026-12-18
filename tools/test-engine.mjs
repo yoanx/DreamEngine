@@ -1062,6 +1062,34 @@ test("自定义效果背景只改变通用画面类效果的缓存指纹", () =>
   assert.equal(textDefault, textCustom, "文字类效果仍使用专用文字素材");
 });
 
+test("AE 面板顶栏去掉 Logo 详情入口，四视图切换整行居中", () => {
+  const html = read("cep/com.dreamengine.panel/index.html");
+  const css = read("cep/com.dreamengine.panel/css/style.css");
+  const about = read("cep/com.dreamengine.panel/js/about.js");
+
+  assert.doesNotMatch(html, /id="brandMark"/);
+  assert.doesNotMatch(html, /class="brand-mark"/);
+  assert.match(html, /<header class="topbar">\s*<span class="brand-name">DreamEngine<\/span>\s*<nav class="view-switch"/);
+  assert.doesNotMatch(about, /brandMark/);
+
+  const topbarBlock = css.match(/\.topbar \{[^}]*\}/s);
+  assert.ok(topbarBlock, "找不到 .topbar 规则");
+  assert.match(topbarBlock[0], /justify-content:\s*center/);
+  assert.match(topbarBlock[0], /position:\s*relative/);
+
+  const switchBlock = css.match(/\.view-switch \{[^}]*\}/s);
+  assert.ok(switchBlock, "找不到 .view-switch 规则");
+  assert.match(switchBlock[0], /justify-content:\s*center/);
+  assert.doesNotMatch(switchBlock[0], /margin-left:\s*4px/);
+
+  const brandBlock = css.match(/\.brand-name \{[^}]*\}/s);
+  assert.ok(brandBlock, "找不到 .brand-name 规则");
+  assert.match(brandBlock[0], /position:\s*absolute/);
+  assert.match(brandBlock[0], /left:\s*16px/);
+  assert.doesNotMatch(css, /\.brand-mark\b/);
+  assert.match(css, /\.no-flex-gap \.topbar > \.view-switch \{ margin-left: 0; \}/);
+});
+
 test("AE 面板设置页不再暴露预览维护模块", () => {
   const html = read("cep/com.dreamengine.panel/index.html");
   const prefs = read("cep/com.dreamengine.panel/js/prefs.js");

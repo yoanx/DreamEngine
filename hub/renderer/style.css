@@ -79,6 +79,7 @@ code { font-family: Consolas, "Cascadia Mono", "DreamEngine Sans", monospace; fo
 .brand { display: flex; align-items: center; gap: 8px; }
 
 .brand-mark {
+  display: block;
   width: 20px; height: 20px;
   padding: 0;
   overflow: hidden;
@@ -87,12 +88,9 @@ code { font-family: Consolas, "Cascadia Mono", "DreamEngine Sans", monospace; fo
   corner-shape: squircle;
   background: #050606;
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10);
-  cursor: pointer;
 }
 
 .brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }
-
-.brand-mark:hover { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.30); }
 
 .about-mask {
   z-index: 50;
