@@ -38,6 +38,8 @@ const state = {
   effectHoverStop: null,
   presetSelection: new Map(),
   presetMarquee: null,
+  presetMarqueeHold: null,
+  presetMarqueeClickGuard: "",
   presetHoverStop: null,
   presetDeletePath: "",
   presetDeletePaths: [],
@@ -1315,6 +1317,11 @@ function renderPresets() {
     card.addEventListener("click", (event) => {
       const target = event.target;
       if (target && target.closest && target.closest("button, label, input, a")) return;
+      if (state.presetMarqueeClickGuard && state.presetMarqueeClickGuard === item.path) {
+        /* 卡片上长按进入框选后，松手产生的 click 不再切换选中或打开详情。 */
+        state.presetMarqueeClickGuard = "";
+        return;
+      }
       togglePresetSelected(item);
       showInspector("preset", item);
     });
@@ -1505,9 +1512,26 @@ function clearPresetSelection() {
 
 /* 空白处按下后移动不超过这个距离仍算单击（用于点击空白清空选择）。 */
 const PRESET_MARQUEE_CLICK_SLOP = 4;
+/* 卡片上按住超过这个时长进入框选；提前松开仍是普通点击，移动超过阈值则取消长按。 */
+const PRESET_MARQUEE_HOLD_MS = 400;
+const PRESET_MARQUEE_HOLD_SLOP = 6;
 
 function rectsIntersect(a, b) {
   return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/* 取消待触发的卡片长按；suppressClick 用于 Esc 中断后不让松手变成一次卡片点击。 */
+function cancelPresetMarqueeHold(suppressClick) {
+  const hold = state.presetMarqueeHold;
+  if (!hold) return;
+  state.presetMarqueeHold = null;
+  if (hold.timer) clearTimeout(hold.timer);
+  window.removeEventListener("pointermove", hold.onMove, true);
+  window.removeEventListener("pointerup", hold.onEnd, true);
+  window.removeEventListener("pointercancel", hold.onEnd, true);
+  window.removeEventListener("wheel", hold.onCancel, true);
+  window.removeEventListener("scroll", hold.onCancel, true);
+  if (suppressClick && hold.cardPath) state.presetMarqueeClickGuard = hold.cardPath;
 }
 
 /* 点落在元素的滚动条上时交还给原生滚动条，不开始框选。 */
@@ -1606,6 +1630,39 @@ function finishPresetMarquee(pointerId) {
   );
 }
 
+function startPresetMarquee(grid, options) {
+  const gridRect = grid.getBoundingClientRect();
+  /* 起点记 client 坐标：pointermove 时网格即使轻微位移，选框也不会和按下点脱节。 */
+  const startClientX = options.startClientX;
+  const startClientY = options.startClientY;
+  const startX = startClientX - gridRect.left + grid.scrollLeft;
+  const startY = startClientY - gridRect.top + grid.scrollTop;
+
+  const element = document.createElement("div");
+  element.className = "preset-marquee";
+  element.style.left = `${startX}px`;
+  element.style.top = `${startY}px`;
+  element.style.width = "0";
+  element.style.height = "0";
+  grid.appendChild(element);
+  grid.classList.add("marquee-active");
+
+  state.presetMarquee = {
+    pointerId: options.pointerId,
+    grid,
+    element,
+    startX,
+    startY,
+    startClientX,
+    startClientY,
+    append: !!options.append,
+    baseSelection: new Map(options.baseSelection),
+    fromCard: !!options.fromCard,
+  };
+
+  if (grid.setPointerCapture) grid.setPointerCapture(options.pointerId);
+}
+
 function bindPresetMarquee(grid) {
   if (!grid) return;
   /* 监听挂在预设库容器上：网格四周的缝隙、padding 与空白处都能起框。 */
@@ -1614,45 +1671,87 @@ function bindPresetMarquee(grid) {
   surface.addEventListener("pointerdown", (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     if (state.view !== "presets") return;
+    cancelPresetMarqueeHold();
+    /* 上一次长按框选留下的点击拦截标记在下一次按下时作废。 */
+    state.presetMarqueeClickGuard = "";
     if (event.pointerType === "touch") return;
-    if (grid.hidden) return;
+    if (grid.hidden || state.presetMarquee) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (isPresetMarqueeBlockedTarget(target)) return;
     if (pointerOnElementScrollbar(event, grid)) return;
 
-    event.preventDefault();
-    const gridRect = grid.getBoundingClientRect();
     /* 起点记 client 坐标：pointermove 时网格即使轻微位移，选框也不会和按下点脱节。 */
     const startClientX = event.clientX;
     const startClientY = event.clientY;
-    const startX = startClientX - gridRect.left + grid.scrollLeft;
-    const startY = startClientY - gridRect.top + grid.scrollTop;
     const append = event.ctrlKey || event.shiftKey;
     /* 无论是否追加，都保存拖动前的选择；Esc 取消时据此恢复。 */
     const baseSelection = new Map(state.presetSelection);
 
-    const element = document.createElement("div");
-    element.className = "preset-marquee";
-    element.style.left = `${startX}px`;
-    element.style.top = `${startY}px`;
-    element.style.width = "0";
-    element.style.height = "0";
-    grid.appendChild(element);
-    grid.classList.add("marquee-active");
+    const card = target && target.closest ? target.closest(".card") : null;
+    if (card) {
+      if (target.closest("button, input, label, a, select, textarea, summary")) return;
+      /* 卡片上先不启动框选：按住超过阈值才进入框选，提前松开仍走普通点击。 */
+      const hold = {
+        pointerId: event.pointerId,
+        grid,
+        startClientX,
+        startClientY,
+        append,
+        baseSelection,
+        cardPath: card.dataset.path || "",
+        timer: 0,
+        onMove: null,
+        onEnd: null,
+        onCancel: null,
+      };
+      hold.onMove = (moveEvent) => {
+        if (moveEvent.pointerId !== hold.pointerId) return;
+        if (
+          Math.abs(moveEvent.clientX - startClientX) > PRESET_MARQUEE_HOLD_SLOP ||
+          Math.abs(moveEvent.clientY - startClientY) > PRESET_MARQUEE_HOLD_SLOP
+        ) {
+          cancelPresetMarqueeHold();
+        }
+      };
+      hold.onEnd = (endEvent) => {
+        if (endEvent.pointerId !== hold.pointerId) return;
+        cancelPresetMarqueeHold();
+      };
+      hold.onCancel = () => cancelPresetMarqueeHold();
+      window.addEventListener("pointermove", hold.onMove, true);
+      window.addEventListener("pointerup", hold.onEnd, true);
+      window.addEventListener("pointercancel", hold.onEnd, true);
+      window.addEventListener("wheel", hold.onCancel, true);
+      window.addEventListener("scroll", hold.onCancel, true);
+      hold.timer = setTimeout(() => {
+        if (state.presetMarqueeHold !== hold) return;
+        cancelPresetMarqueeHold();
+        if (state.view !== "presets" || grid.hidden) return;
+        /* 长按成立后拦截松手时的卡片 click，避免再切换一次选中或弹出详情。 */
+        state.presetMarqueeClickGuard = hold.cardPath;
+        startPresetMarquee(grid, {
+          pointerId: hold.pointerId,
+          startClientX: hold.startClientX,
+          startClientY: hold.startClientY,
+          append: hold.append,
+          baseSelection: hold.baseSelection,
+          fromCard: true,
+        });
+      }, PRESET_MARQUEE_HOLD_MS);
+      state.presetMarqueeHold = hold;
+      return;
+    }
 
-    state.presetMarquee = {
+    if (isPresetMarqueeBlockedTarget(target)) return;
+
+    event.preventDefault();
+    startPresetMarquee(grid, {
       pointerId: event.pointerId,
-      grid,
-      element,
-      startX,
-      startY,
       startClientX,
       startClientY,
       append,
       baseSelection,
-    };
-
-    if (grid.setPointerCapture) grid.setPointerCapture(event.pointerId);
+      fromCard: false,
+    });
   });
 
   surface.addEventListener("pointermove", (event) => {
@@ -1686,9 +1785,14 @@ function bindPresetMarquee(grid) {
       Math.abs(event.clientX - marquee.startClientX),
       Math.abs(event.clientY - marquee.startClientY),
     );
-    if (moved < PRESET_MARQUEE_CLICK_SLOP && !marquee.append) {
-      /* 在空白处单击（没有拖动）：显式清空选择。 */
-      state.presetSelection = new Map();
+    if (moved < PRESET_MARQUEE_CLICK_SLOP) {
+      if (marquee.fromCard) {
+        /* 卡片上长按后原地松手：保持拖动前的选择，不触发卡片点击。 */
+        state.presetSelection = new Map(marquee.baseSelection);
+      } else if (!marquee.append) {
+        /* 在空白处单击（没有拖动）：显式清空选择。 */
+        state.presetSelection = new Map();
+      }
     } else {
       updatePresetMarqueeSelection(
         grid,
@@ -3545,6 +3649,7 @@ function bind() {
     trapModalFocus(event, $("presetRenameDialog"));
     trapModalFocus(event, $("presetPreviewDialog"));
     if (event.key === "Escape" && state.presetMarquee) cancelPresetMarquee();
+    if (event.key === "Escape" && state.presetMarqueeHold) cancelPresetMarqueeHold(true);
     if (event.key === "Escape" && !$("presetDeleteDialog").hidden) closePresetDelete();
     if (event.key === "Escape" && !$("presetRenameDialog").hidden) closePresetRename();
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
