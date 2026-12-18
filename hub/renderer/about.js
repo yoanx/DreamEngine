@@ -28,7 +28,10 @@
   function setUpdateStatus(text, state) {
     const row = byId("aboutUpdate");
     const status = byId("aboutUpdateStatus");
-    if (status) status.textContent = text;
+    if (status) {
+      status.textContent = text;
+      status.hidden = !text;
+    }
     if (row) row.classList.toggle("has-update", state === "available");
   }
 
@@ -37,7 +40,6 @@
     if (!version) return;
     const aboutVersion = byId("aboutVersion");
     if (aboutVersion) aboutVersion.textContent = "v" + version.replace(/^v/i, "");
-    setUpdateStatus("当前版本 v" + version.replace(/^v/i, ""), "current");
   }
 
   async function loadAppVersion() {

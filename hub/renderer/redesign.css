@@ -655,6 +655,7 @@ body, .topbar, .tabs, .statusbar { background: #000; }
 }
 #viewSettings .settings-about .about-update-btn:hover:not(:disabled) { background: var(--surface-2); }
 #viewSettings .settings-about .about-update.has-update .about-update-btn { border-color: var(--accent); }
+#viewSettings .settings-about .about-update small[hidden] { display: none; }
 #viewSettings .settings-about .about-update small {
   max-width: 100%;
   overflow: hidden;
@@ -757,6 +758,31 @@ body, .topbar, .tabs, .statusbar { background: #000; }
 #viewSettings select.input,
 #viewRender select.input,
 #viewRender input.input:not([type="search"]) { border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; background: transparent; }
+
+/* 原生下拉弹层：显式指定 option 底色/文字色与选中高亮，深浅主题下都保持可读。 */
+select { color-scheme: dark; }
+select option,
+select optgroup {
+  background-color: var(--surface);
+  color: var(--text);
+}
+select option:checked {
+  background-color: var(--accent);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  color: #101214;
+}
+select option:disabled { color: var(--faint); }
+:root[data-theme="light"] select { color-scheme: light; }
+:root[data-theme="light"] select option,
+:root[data-theme="light"] select optgroup {
+  background-color: var(--surface);
+  color: var(--text);
+}
+:root[data-theme="light"] select option:checked {
+  background-color: var(--accent);
+  background-image: linear-gradient(var(--accent), var(--accent));
+  color: #111111;
+}
 
 /* 滚动条也保持平面 */
 ::-webkit-scrollbar-thumb { border: 0; border-radius: 0; background: rgba(255, 255, 255, .10); }

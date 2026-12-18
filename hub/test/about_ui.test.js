@@ -47,6 +47,14 @@ test("设置页左半直接嵌入原 aboutDialog 的详情/关于内容", () => 
     "版本号与检查更新应在同一行（版本号在左、检查更新紧邻其右），状态文案在其下方",
   );
   assert.match(detail, /id="aboutUpdateStatus"/, "保留检查更新状态文案");
+  assert.match(detail, /<small id="aboutUpdateStatus" hidden><\/small>/, "状态文案默认隐藏且不显示重复版本号");
+  assert.doesNotMatch(detail, /当前版本/, "详情区默认不出现第二行版本号");
+  assert.doesNotMatch(about, /当前版本 v/, "加载版本时不再写入默认状态文案");
+  const setVersionBody = /function setVersion\(value\)\s*\{([^}]*)\}/.exec(about);
+  assert.ok(setVersionBody, "缺少 setVersion");
+  assert.doesNotMatch(setVersionBody[1], /setUpdateStatus/, "setVersion 不应触发状态文案");
+  assert.match(about, /status\.hidden = !text/, "检查更新状态文案仅在需要时显示");
+  assert.match(about, /setUpdateStatus\("正在连接 GitHub Releases…", "checking"\)/, "保留检查更新状态流程");
   assert.match(about, /\["aboutDouyin", "aboutGithub"\]/);
   assert.match(about, /byId\("aboutCopyQq"\)/);
   assert.match(about, /byId\("aboutCheckUpdate"\)/);
