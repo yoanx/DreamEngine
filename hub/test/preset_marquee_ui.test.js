@@ -5,12 +5,16 @@ const path = require("node:path");
 
 const app = fs.readFileSync(path.resolve(__dirname, "../renderer/app.js"), "utf8");
 
-test("框选默认累加：保留拖动前的选择并并入命中卡片，Esc 取消恢复原选择", () => {
+test("框选默认相对拖动前选择切换命中卡片，Ctrl/Shift 追加，Esc 取消恢复原选择", () => {
   assert.match(app, /const append = event\.ctrlKey \|\| event\.shiftKey;/);
   assert.match(app, /const baseSelection = new Map\(state\.presetSelection\);/);
   assert.doesNotMatch(app, /const baseSelection = append \?/);
   assert.match(app, /state\.presetSelection = new Map\(marquee\.baseSelection\);/);
   assert.doesNotMatch(app, /marquee\.append \? new Map\(marquee\.baseSelection\) : new Map\(\)/);
+  assert.match(
+    app,
+    /if \(marquee\.append\) \{[\s\S]*state\.presetSelection\.set\(key, path\);[\s\S]*\} else if \(marquee\.baseSelection\.has\(key\)\) \{[\s\S]*state\.presetSelection\.delete\(key\);[\s\S]*\} else \{[\s\S]*state\.presetSelection\.set\(key, path\);/,
+  );
   assert.match(
     app,
     /function cancelPresetMarquee\(\)[\s\S]*state\.presetSelection = new Map\(marquee\.baseSelection\);[\s\S]*state\.presetMarquee = null;[\s\S]*updatePresetSelectionUI\(\);[\s\S]*setStatus\(/,

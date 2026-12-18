@@ -1552,12 +1552,21 @@ function updatePresetMarqueeSelection(grid, marqueeRect) {
   const marquee = state.presetMarquee;
   if (!marquee) return;
 
-  /* 框选默认累加：保留本次拖动开始前的选择，再并入框到的卡片；Ctrl/Shift 同样按追加处理。 */
+  /* 默认相对拖动前的选择做切换：框内原本未选的选中、已选的取消，框外保持不变；
+     Ctrl/Shift 保持追加（只增不减）。 */
   state.presetSelection = new Map(marquee.baseSelection);
   for (const card of grid.querySelectorAll(".card")) {
     if (!rectsIntersect(card.getBoundingClientRect(), marqueeRect)) continue;
     const path = card.dataset.path || "";
-    if (path) state.presetSelection.set(pathKey(path), path);
+    if (!path) continue;
+    const key = pathKey(path);
+    if (marquee.append) {
+      state.presetSelection.set(key, path);
+    } else if (marquee.baseSelection.has(key)) {
+      state.presetSelection.delete(key);
+    } else {
+      state.presetSelection.set(key, path);
+    }
   }
   updatePresetSelectionUI();
 }
