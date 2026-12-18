@@ -495,10 +495,17 @@ body {
   .filter-chips { display: none; }
   .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
   #viewSettings:not([hidden]) { gap: 20px; }
+  #viewSettings .settings-about { padding: 20px 16px 24px; }
 }
 @media (max-width: 720px) {
   .toolbar { flex-wrap: wrap; }
   .toolbar .search { flex-basis: 100%; }
+  #viewSettings:not([hidden]) { gap: 14px; }
+  #viewSettings .settings-about { gap: 18px; padding: 16px 10px 20px; }
+  #viewSettings .settings-about .about-logo { width: 52px; height: 52px; }
+  #viewSettings .settings-about .about-identity h2 { margin-top: 12px; font-size: 19px; }
+  #viewSettings .settings-about .about-link { gap: 8px; padding: 8px 2px; }
+  #viewSettings .panel-row.actions { flex-wrap: wrap; row-gap: 8px; }
 }
 /* Flat UI: 去掉装饰性容器，只保留搜索框和资源卡片边界。 */
 :root { --bg: #000; }
@@ -571,18 +578,106 @@ body, .topbar, .tabs, .statusbar { background: #000; }
 .filter-chip.active { border-bottom-color: var(--accent); background: transparent; color: var(--text); }
 .selection-bar { padding: 0 0 10px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: transparent; }
 
-/* 设置页：左半嵌入详情/关于，右半保留全部设置项并独立滚动 */
+/* 设置页：左半嵌入详情/关于，右半保留全部设置项并独立滚动。
+   左右共用页面底色，只在中间保留一条细分隔线；左半内容参考关于页居中排布。 */
 #viewSettings:not([hidden]) { gap: 32px; }
 #viewSettings .settings-about {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: safe center;
+  gap: 26px;
   width: 100%;
   max-width: none;
   max-height: none;
   height: 100%;
   min-width: 0;
   min-height: 0;
-  padding: 20px;
+  padding: 24px 28px 28px;
   overflow-x: hidden;
   overflow-y: auto;
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: center;
+}
+#viewSettings .settings-about .about-head { justify-content: center; }
+#viewSettings .settings-about .about-identity {
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+#viewSettings .settings-about .about-logo {
+  width: 64px;
+  height: 64px;
+}
+#viewSettings .settings-about .about-identity h2 {
+  margin-top: 16px;
+  font-size: 22px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+#viewSettings .settings-about .about-version {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+#viewSettings .settings-about .about-update {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  text-align: center;
+}
+#viewSettings .settings-about .about-update-btn {
+  min-width: 96px;
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+#viewSettings .settings-about .about-update-btn:hover:not(:disabled) { background: var(--surface-2); }
+#viewSettings .settings-about .about-update.has-update .about-update-btn { border-color: var(--accent); }
+#viewSettings .settings-about .about-update small {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#viewSettings .settings-about .about-update.has-update small { color: var(--text); }
+#viewSettings .settings-about .about-links {
+  width: 100%;
+  max-width: 300px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+}
+#viewSettings .settings-about .about-link {
+  min-height: 52px;
+  padding: 10px 6px;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+#viewSettings .settings-about .about-link:hover { background: var(--surface-2); }
+#viewSettings .settings-about .about-link-icon {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 #viewSettings .settings-panels {
   display: grid;

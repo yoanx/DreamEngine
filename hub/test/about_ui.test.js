@@ -39,12 +39,32 @@ test("设置页左半直接嵌入原 aboutDialog 的详情/关于内容", () => 
   ]) {
     assert.match(detail, new RegExp(`id="${id}"`), `详情区缺少 ${id}`);
   }
-  assert.match(detail, /AE 效果 \/ 预设 \/ 曲线 \/ 素材/);
+  assert.doesNotMatch(detail, /about-tagline|AE 效果 \/ 预设 \/ 曲线 \/ 素材/, "详情区不再展示功能概述");
+  assert.match(detail, /id="aboutTitle">DreamEngine<\/h2>[\s\S]*id="aboutVersion">v0\.3\.6</, "名称下方应紧跟版本号");
+  assert.match(detail, /id="aboutVersion">v0\.3\.6<\/span>[\s\S]*id="aboutCheckUpdate"/, "检查更新应位于版本附近/下方");
+  assert.match(detail, /id="aboutUpdateStatus"/, "保留检查更新状态文案");
   assert.match(about, /\["aboutDouyin", "aboutGithub"\]/);
   assert.match(about, /byId\("aboutCopyQq"\)/);
   assert.match(about, /byId\("aboutCheckUpdate"\)/);
   assert.match(about, /loadAppVersion\(\)/);
   assert.doesNotMatch(about, /aboutDialog|btnOpenAbout|aboutClose|trapFocus/);
+});
+
+test("设置页左半与右侧统一底色并居中对称排布", () => {
+  const settingsAbout = /#viewSettings \.settings-about\s*\{([^}]*display:\s*flex[^}]*)\}/s.exec(redesign);
+  assert.ok(settingsAbout, "缺少设置页详情区样式");
+  const block = settingsAbout[1];
+  assert.match(block, /display:\s*flex/);
+  assert.match(block, /flex-direction:\s*column/);
+  assert.match(block, /align-items:\s*center/);
+  assert.match(block, /justify-content:\s*safe center/);
+  assert.match(block, /background:\s*transparent/);
+  assert.doesNotMatch(block, /background:\s*#1b1e21|background:\s*var\(--surface/, "详情区不再使用灰色卡片底");
+  assert.match(block, /border-right:\s*1px solid var\(--border\)/, "保留细分隔线");
+  assert.match(redesign, /#viewSettings \.settings-about \.about-identity\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(redesign, /#viewSettings \.settings-about \.about-update\s*\{[^}]*flex-direction:\s*column/s);
+  assert.match(redesign, /#viewSettings \.settings-about \.about-links\s*\{[^}]*max-width:\s*300px/s);
+  assert.match(redesign, /#viewSettings \.settings-about \.about-link\s*\{[^}]*border-bottom:\s*1px solid var\(--border\)/s);
 });
 
 test("设置页右半保留全部原有设置项并独立纵向滚动", () => {
