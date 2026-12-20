@@ -175,7 +175,15 @@ var AEV_Materials = (function () {
             var pathText = String($.getenv("PATH") || "");
             var dirs = pathText.split(";");
             for (var i = 0; i < dirs.length; i++) {
-                var dir = dirs[i].replace(/^\s+|\s+$/g, "").replace(/^"|"$/g, "").replace(/[\\/]+$/, "");
+                var dir = dirs[i].replace(/^\s+|\s+$/g, "").replace(/^"|"$/g, "");
+                // 去掉末尾的斜杠/反斜杠。不能写成 /[\\/]+$/：AE 2026 的
+                // ExtendScript 词法分析会把字符类里的 / 当成正则结束符，
+                // 整个 materials.jsx 报 SyntaxError，进而 runEngine 全部失败。
+                while (dir.length > 0) {
+                    var lastCh = dir.charAt(dir.length - 1);
+                    if (lastCh === "\\" || lastCh === "/") dir = dir.substring(0, dir.length - 1);
+                    else break;
+                }
                 if (dir) candidates.push(dir + "/ffmpeg.exe");
             }
         } catch (e1) {}

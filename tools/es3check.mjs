@@ -127,6 +127,16 @@ const RULES = [
     re: /\.(trim|trimLeft|trimRight|trimStart|trimEnd)\s*\(/g,
     msg: "String.trim 是 ES5，ExtendScript 多数版本可用但需确认",
   },
+  {
+    // AE 2026 的 ExtendScript（26.x）词法分析在正则字符类里遇到「偶数个
+    // 反斜杠 + /」时，会把 / 当成正则结束符：/[\\/]+$/ 会让整个 .jsx 报
+    // SyntaxError，runEngine 随之加载失败（AE 2026 实机复现）。浏览器/Node
+    // 都能正常解析，只能靠这条静态规则拦截。
+    id: "regex-slash-in-class",
+    level: "error",
+    re: /\[(?:[^\]\\\n]|\\.)*\\\\\/(?:[^\]\\\n]|\\.)*\]/g,
+    msg: "AE 2026 ExtendScript 会把字符类里「\\\\/」的 / 当成正则结束符，改用 \\/ 或字符串循环",
+  },
 ];
 
 /* ---------- 掩掉注释与字符串，保留长度以维持行列号 ---------- */

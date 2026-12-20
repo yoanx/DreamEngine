@@ -14,8 +14,10 @@
  * ============================================================ */
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import vm from "node:vm";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -127,6 +129,42 @@ test("materials 能识别脚本，表达式扩展名不进入素材分类", () =
 test("素材视频预览持续 5 秒", () => {
   const source = read("cep/com.dreamengine.panel/js/materials.js");
   assert.match(source, /state\.videoTimer = setTimeout\(pauseAll, 5000\)/);
+});
+
+test("materials findFfmpeg 去掉 PATH 目录末尾的斜杠与反斜杠", () => {
+  // AE 2026 的 ExtendScript 解析不了 /[\\/]+$/，所以这里必须走字符串循环；
+  // 顺带锁住带引号、带尾反斜杠的 PATH 条目仍能拼出正确的 ffmpeg 路径。
+  const pathText = '"C:\\Tools\\ffmpeg\\bin\\";D:/other/;';
+  class FileMock {
+    constructor(p) {
+      this.path = String(p);
+      this.exists = this.path === "C:\\Tools\\ffmpeg\\bin/ffmpeg.exe";
+    }
+  }
+  const ctx = loadModules([`${ENGINE}/materials.jsx`], {
+    $: { getenv: (name) => (name === "PATH" ? pathText : "") },
+    File: FileMock,
+  });
+  assert.equal(ctx.AEV_Materials.findFfmpeg(), "C:\\Tools\\ffmpeg\\bin/ffmpeg.exe");
+});
+
+test("es3check 拦截 AE 2026 ExtendScript 解析不了的字符类 \\\\/ 正则", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dreamengine-es3-"));
+  const file = join(dir, "slash-in-class.jsx");
+  try {
+    writeFileSync(file, "var x = value.replace(/[\\\\/]+$/, \"\");\n", "utf8");
+    const run = spawnSync(
+      process.execPath,
+      [join(ROOT, "tools", "es3check.mjs"), file],
+      { encoding: "utf8" }
+    );
+    assert.equal(run.status, 1,
+      "es3check 应把 /[\\\\/]/ 判为 AE 2026 ExtendScript 语法错误\n" + run.stdout);
+    assert.match(run.stdout, /regex-slash-in-class/);
+  } finally {
+    rmSync(file, { force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /* ---------- 3. previewgen ---------- */
