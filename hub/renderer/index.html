@@ -60,6 +60,9 @@
     <button class="btn ghost" id="btnPresetPackageImport" type="button">导入预设包</button>
     <button class="btn ghost" id="btnPresetPackageExport" type="button" disabled>导出预设包</button>
     <button class="btn primary library-add-btn" id="btnImport" title="选择一个或多个 .ffx 预设">添加预设</button>
+    <button class="btn ghost" id="btnEffectSelectUnrendered" type="button" hidden>选择未渲染</button>
+    <button class="btn ghost" id="btnEffectPreviewImport" type="button" hidden>导入预览包</button>
+    <button class="btn ghost" id="btnEffectPreviewExport" type="button" hidden>导出预览包</button>
   </div>
 </section>
   <!-- ========== 预设库 ========== -->
@@ -139,17 +142,9 @@
             <button class="filter-chip" type="button" data-effect-filter="rendered">已渲染</button>
             <button class="filter-chip" type="button" data-effect-filter="pending">未渲染</button>
           </div>
-          <details class="toolbar-more" data-toolbar-menu>
-            <summary class="tool-icon" title="更多操作" aria-label="更多操作">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
-            </summary>
-            <div class="toolbar-menu">
-              <button id="btnEffectSelectUnrendered" type="button">选择未渲染</button>
-              <button id="btnEffectPreviewImport" type="button">导入预览包</button>
-              <button id="btnEffectPreviewExport" type="button">导出预览包</button>
-              <button id="btnEffectRefresh" type="button">刷新效果库</button>
-            </div>
-          </details>
+          <button class="tool-icon" id="btnEffectRefresh" type="button" title="刷新效果库" aria-label="刷新效果库">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          </button>
         </div>
         <div class="selection-bar" id="effectSelectionBar" hidden>
           <strong id="effectSelectionText">已选 0 项</strong>

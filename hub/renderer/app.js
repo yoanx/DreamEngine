@@ -347,12 +347,6 @@ function hideInspector() {
   if (workspace) workspace.classList.remove("has-inspector");
 }
 
-function closeToolbarMenus(except) {
-  for (const menu of document.querySelectorAll("[data-toolbar-menu]")) {
-    if (menu !== except) menu.open = false;
-  }
-}
-
 /* ---------- 页签 ---------- */
 
 function setView(name) {
@@ -377,7 +371,10 @@ function setView(name) {
     const button = $(id);
     if (button) button.hidden = target !== "presets";
   }
-  closeToolbarMenus();
+  for (const id of ["btnEffectSelectUnrendered", "btnEffectPreviewImport", "btnEffectPreviewExport"]) {
+    const button = $(id);
+    if (button) button.hidden = target !== "effects";
+  }
   for (const tab of document.querySelectorAll(".tab")) {
     const active = tab.dataset.view === "presets" ? libraryView : tab.dataset.view === target;
     tab.classList.toggle("active", active);
@@ -3662,17 +3659,6 @@ function bind() {
       paintEffectsLibrary();
     });
   }
-  for (const menu of document.querySelectorAll("[data-toolbar-menu]")) {
-    menu.addEventListener("toggle", () => {
-      if (menu.open) closeToolbarMenus(menu);
-    });
-    menu.addEventListener("click", (event) => {
-      if (event.target.closest("button")) menu.open = false;
-    });
-  }
-  document.addEventListener("click", (event) => {
-    if (!event.target.closest("[data-toolbar-menu]")) closeToolbarMenus();
-  });
   $("inspectorClose").addEventListener("click", hideInspector);
   $("inspectorPrimary").addEventListener("click", async () => {
     if (!inspectorItem) return;
@@ -3736,7 +3722,6 @@ function bind() {
     if (event.key === "Escape" && !$("presetPreviewDialog").hidden) closePresetPreviewDialog();
     if (event.key === "Escape" && !$("panelReinstallDialog").hidden) closePanelReinstallDialog();
     if (event.key === "Escape") hideCategoryMenu();
-    if (event.key === "Escape") closeToolbarMenus();
     if (event.key === "Escape" && !$("libraryInspector").hidden) hideInspector();
   });
 
