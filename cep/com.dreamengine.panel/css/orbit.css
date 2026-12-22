@@ -1,0 +1,163 @@
+/* 仅圆形导航调整左上角的留白。原布局仍使用 style.css。 */
+.orbit { display: none; }
+[data-panel-nav="orbit"] .topbar { display: none; }
+[data-panel-nav="orbit"] .orbit {
+  display: block;
+  position: absolute;
+  z-index: 20;
+  left: 20px;
+  top: 17px;
+  width: 44px;
+  height: 44px;
+}
+
+/* 展开时，三个圆之间的空隙也属于导航，防止移动鼠标时菜单提前关闭。 */
+.orbit.open::before {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: -17px;
+  width: 170px;
+  height: 167px;
+  clip-path: circle(125px at 42px 39px);
+}
+.orbit::after {
+  content: "";
+  position: absolute;
+  left: -20px;
+  top: -17px;
+  width: 206px;
+  height: 202px;
+  pointer-events: none;
+  background: radial-gradient(circle at 42px 39px, var(--bg) 111px, transparent 161px);
+  opacity: 0;
+  transition: opacity .17s;
+}
+.orbit.open::after { opacity: 1; }
+.orbit button {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #111a4d;
+  color: #fff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.orbit svg {
+  width: 23px;
+  height: 23px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.85;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.orbit .orbit-trigger { z-index: 2; }
+.orbit-trigger svg { transition: transform .32s cubic-bezier(.2,.75,.3,1); }
+.orbit.open .orbit-trigger svg { transform: rotate(360deg); }
+.orbit-trigger::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  bottom: -5px;
+  left: -5px;
+  right: -5px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-right-color: #deefff;
+  transform: rotate(var(--ray,45deg));
+  transition: transform .16s ease-out;
+  pointer-events: none;
+}
+.orbit.open .orbit-trigger::after {
+  border-right-color: #fff;
+  filter: drop-shadow(0 0 2px rgba(187,217,255,.5));
+  transition: transform .065s linear;
+}
+:root[data-theme="light"] .orbit button {
+  background: var(--accent);
+}
+:root[data-theme="light"] .orbit:not(.open) .orbit-trigger::after {
+  border-right-color: var(--accent);
+}
+:root[data-theme="light"] .orbit.open .orbit-trigger::after {
+  filter: drop-shadow(0 0 2px var(--accent));
+}
+.orbit-option {
+  --angle: 0deg;
+  --delay: 0ms;
+  --zoom: 1;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: rotate(-48deg) translateX(0) rotate(48deg) scale(.32);
+  transition: transform .19s ease-in, opacity .12s, visibility 0s .19s;
+}
+.orbit-option:nth-child(3) { --angle: 45deg; --delay: 35ms; }
+.orbit-option:nth-child(4) { --angle: 90deg; --delay: 70ms; }
+.orbit.open .orbit-option {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: rotate(var(--angle)) translateX(80px) rotate(calc(-1 * var(--angle))) scale(var(--zoom));
+  transition: transform .32s cubic-bezier(.19,.91,.28,1.075) var(--delay), opacity .15s var(--delay);
+}
+.orbit-option:hover, .keyboard-nav .orbit-option:focus { --zoom: 1.09; }
+.orbit-option:active { --zoom: .94; }
+@media (prefers-reduced-motion: reduce) {
+  .orbit::after, .orbit button, .orbit.open .orbit-option,
+  .orbit-trigger svg, .orbit-trigger::after, .orbit.open .orbit-trigger::after { transition: none; }
+}
+
+/* 固定分类标题，让滚动中的分类项始终避开主按钮。 */
+[data-panel-nav="orbit"] .sidebar,
+[data-panel-nav="orbit"] .preset-sidebar {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0;
+  overflow: hidden;
+}
+[data-panel-nav="orbit"] .sidebar > .sidebar-title,
+[data-panel-nav="orbit"] .sidebar-heading {
+  display: flex;
+  align-items: center;
+  flex: 0 0 69px;
+  padding: 9px 0 0 60px;
+  margin: 0;
+}
+[data-panel-nav="orbit"] .sidebar-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+[data-panel-nav="orbit"] .sidebar .category-list,
+[data-panel-nav="orbit"] .preset-sidebar .category-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+[data-panel-nav="orbit"] .category-list::-webkit-scrollbar { width: 5px; }
+[data-panel-nav="orbit"] .category-list::-webkit-scrollbar-thumb { background: #343638; border-radius: 5px; }
+[data-panel-nav="orbit"] .materials-view { --material-rail-width: 84px; }
+[data-panel-nav="orbit"] .materials-sidebar {
+  margin-top: 69px;
+  padding-top: 0;
+}
+/* 曲线读数行移至画布上方，保留画布左上角的比例按钮。 */
+[data-panel-nav="orbit"] .curve-action-bar {
+  order: -1;
+  padding-left: 66px;
+  height: 55px;
+  padding-top: 7px;
+}
+[data-panel-nav="orbit"] .curve-conflict { z-index: 30; }
+html.no-flex-gap[data-panel-nav="orbit"] .curve-editor-pane > .curve-action-bar { margin-top: 0; }
+html.no-flex-gap[data-panel-nav="orbit"] .curve-editor-pane > .curve-stage { margin-top: 6px; }

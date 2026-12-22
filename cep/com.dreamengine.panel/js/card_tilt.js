@@ -11,6 +11,12 @@
   var CONTROL_SELECTOR = ".card-plus, .favorite-toggle, .preset-category-toggle";
   var active = null;
   var frame = 0;
+  var reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+  function cancelFrame() {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0;
+  }
 
   function reset(card) {
     if (!card) return;
@@ -29,14 +35,11 @@
   }
 
   document.addEventListener("pointermove", function (event) {
-    if (event.pointerType === "touch") return;
+    if (event.pointerType === "touch" || reducedMotion.matches) return;
     /* 卡片按钮位于 transform 内部。悬停按钮时继续倾斜会让按钮在
        pointerdown/pointerup 之间移动，浏览器因此吞掉 click。 */
     if (event.target && event.target.closest && event.target.closest(CONTROL_SELECTOR)) {
-      if (frame) {
-        cancelAnimationFrame(frame);
-        frame = 0;
-      }
+      cancelFrame();
       return;
     }
     var card = cardFrom(event.target);
@@ -50,7 +53,7 @@
     var px = (event.clientX - rect.left) / rect.width - 0.5;
     var py = (event.clientY - rect.top) / rect.height - 0.5;
 
-    if (frame) cancelAnimationFrame(frame);
+    cancelFrame();
     frame = requestAnimationFrame(function () {
       frame = 0;
       card.style.setProperty("--tilt-x", (-py * 8).toFixed(2) + "deg");
@@ -62,11 +65,15 @@
     var card = cardFrom(event.target);
     if (!card) return;
     if (card.contains(event.relatedTarget)) return;
-    reset(card);
-    if (active === card) active = null;
+    if (active === card) {
+      cancelFrame();
+      reset(card);
+      active = null;
+    }
   });
 
   window.addEventListener("blur", function () {
+    cancelFrame();
     reset(active);
     active = null;
   });

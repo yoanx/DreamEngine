@@ -682,8 +682,13 @@ test("效果预览固定 24 帧、24fps、1 秒", () => {
   assert.match(jsx, /duration:\s*1/);
 });
 
-test("来源下拉包含「其它插件」", () => {
-  assert.match(read("cep/com.dreamengine.panel/index.html"), /value="其它插件"/);
+test("效果卡片对其它插件显示本地化来源", () => {
+  const t = loadScript("cep/com.dreamengine.panel/js/i18n.js", "AEV_t");
+  const library = read("cep/com.dreamengine.panel/js/library.js");
+  assert.match(library, /pluginLabel\(item\.plugin\)/);
+  assert.match(library, /if \(plugin === "其它插件"\) return L\("filter.other"\)/);
+  assert.equal(t("filter.other", "zh"), "其它插件");
+  assert.equal(t("filter.other", "en"), "Other plugins");
 });
 
 /* ---------- 6. 候选名单端到端 ---------- */

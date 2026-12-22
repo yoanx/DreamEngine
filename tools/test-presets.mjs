@@ -168,7 +168,7 @@ test("面板只在载入时刷新，不轮询外部文件变化", () => {
   const bridge = read("cep/com.dreamengine.panel/js/bridge.js");
   assert.doesNotMatch(lib, /watchStamp|pollWatch|reloadFromDisk|startWatch|WATCH_INTERVAL/);
   assert.doesNotMatch(lib, /if \(view === "presets"\) loadPresetLibrary/);
-  assert.match(lib, /function loadPresetLibrary\(done, skipRender\)/);
+  assert.match(lib, /loadPresetIndex\(renderPresetList\)/);
   assert.doesNotMatch(bridge, /watchStamp/);
 });
 
@@ -191,6 +191,32 @@ test("长卡片列表使用离屏懒挂载", () => {
   assert.match(lib, /function renderLazyCards\(/);
   assert.match(lib, /IntersectionObserver/);
   assert.match(css, /\.card-slot\s*\{/);
+});
+
+test("切页或重绘时取消等待中的预览，旧卡片离开不打断新预览", () => {
+  const pending = new Set();
+  const ctx = vm.createContext({
+    document: new EventTarget(),
+    setTimeout(fn) { pending.add(fn); return fn; },
+    clearTimeout(fn) { pending.delete(fn); },
+  });
+  const lib = read("cep/com.dreamengine.panel/js/library.js");
+  vm.runInContext(lib.replace("refresh: refresh,", "bindHoverPreview, stopAllPreviewPlayback, refresh: refresh,"), ctx);
+  const { bindHoverPreview, stopAllPreviewPlayback } = ctx.AEV_Library;
+  const first = new EventTarget();
+  const second = new EventTarget();
+  const calls = [];
+  bindHoverPreview(first, () => calls.push("play1"), () => calls.push("stop1"));
+  bindHoverPreview(second, () => calls.push("play2"), () => calls.push("stop2"));
+  first.dispatchEvent(new Event("mouseenter"));
+  assert.equal(pending.size, 1);
+  stopAllPreviewPlayback();
+  assert.equal(pending.size, 0);
+  second.dispatchEvent(new Event("mouseenter"));
+  first.dispatchEvent(new Event("mouseleave"));
+  for (const fn of pending) fn();
+  second.dispatchEvent(new Event("mouseleave"));
+  assert.deepEqual(calls, ["stop1", "play2", "stop2"]);
 });
 
 test("应用预设的安全措施一个都不能少", () => {

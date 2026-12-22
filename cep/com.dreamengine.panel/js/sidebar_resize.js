@@ -4,10 +4,6 @@ var AEV_SidebarResize = (function () {
   var MAIN_MIN_WIDTH = 120;
   var active = null;
 
-  function byKind(kind) {
-    return document.querySelector('[data-sidebar-kind="' + kind + '"]');
-  }
-
   function viewOf(handle) {
     return handle.parentElement;
   }
@@ -99,6 +95,7 @@ var AEV_SidebarResize = (function () {
     }
     document.addEventListener("mousemove", move);
     document.addEventListener("mouseup", stopDrag);
+    window.addEventListener("blur", stopDrag);
     window.addEventListener("resize", syncVisibleWidths);
     var tabs = document.querySelectorAll(".view-tab");
     for (var t = 0; t < tabs.length; t++) {

@@ -3363,6 +3363,7 @@ async function refreshUiPrefs() {
     select.value = lang;
     applyTheme(prefs && prefs.theme);
     applyCardStyle(prefs && prefs.cardStyle);
+    $("setPanelNav").value = prefs && prefs.panelNav === "classic" ? "classic" : "orbit";
     if (window.AEV_HubI18n) window.AEV_HubI18n.setLanguage(lang);
   } catch {
     select.value = "zh";
@@ -3843,6 +3844,20 @@ function bind() {
   });
   $("setCardStyle").addEventListener("change", (event) => {
     setCardStyle(event.target.value);
+  });
+  $("setPanelNav").addEventListener("change", async (event) => {
+    const select = event.target;
+    select.disabled = true;
+    try {
+      const result = await window.hub.setPanelNav(select.value);
+      if (!result || !result.ok) throw new Error("setPanelNav");
+      setStatus("导航已保存，返回 AE 面板后生效");
+    } catch {
+      await refreshUiPrefs();
+      setStatus("保存面板导航失败", true);
+    } finally {
+      select.disabled = false;
+    }
   });
   $("setAeGuard").addEventListener("change", (event) => {
     if (!(window.PreviewFlow && window.PreviewFlow.setAeGuardEnabled)) return;

@@ -136,11 +136,14 @@ var AEV_Library = (function () {
     request.onreadystatechange = function () {
       if (request.readyState !== 4) return;
       if ((request.status === 200 || request.status === 0) && request.responseText) {
+        var data;
         try {
-          callback(null, JSON.parse(request.responseText));
+          data = JSON.parse(request.responseText);
         } catch (error) {
           callback(error);
+          return;
         }
+        callback(null, data);
       } else {
         callback(new Error(L("msg.readFail", [path])));
       }
@@ -190,11 +193,14 @@ var AEV_Library = (function () {
             callback(new Error(result || L("msg.emptyCatalog")));
             return;
           }
+          var catalog;
           try {
-            callback(null, JSON.parse(result));
+            catalog = JSON.parse(result);
           } catch (error) {
             callback(error);
+            return;
           }
+          callback(null, catalog);
         }
       );
     });
@@ -247,15 +253,32 @@ var AEV_Library = (function () {
     state.items = items;
   }
 
-  /**
-   * 给缩略框挂预览 —— 效果卡与预设卡共用同一套逻辑。
-   *
-   * 两个实机踩过的点都在这里：
-   *   · 帧没预加载完就切 background-image，浏览器会先撤掉旧背景 →「闪几下」
-   *   · 各帧内容相同的静态预览不该轮播，否则只会反复重解码同一张图
-   *
-   * stillIndex：静止时显示第几帧，默认中间帧。
-   */
+  // 同一时刻鼠标只能悬停在一张卡片上。延时等待和预加载也属于可取消的播放。
+  var activePreviewCard = null;
+  function bindHoverPreview(card, play, reset) {
+    var hoverTimer = null;
+    card.__stopPreview = function () {
+      if (activePreviewCard !== card) return;
+      activePreviewCard = null;
+      clearTimeout(hoverTimer);
+      hoverTimer = null;
+      reset();
+    };
+    function schedule() {
+      if (activePreviewCard === card || Date.now() < previewSuppressUntil) return;
+      stopAllPreviewPlayback();
+      activePreviewCard = card;
+      hoverTimer = setTimeout(function () {
+        hoverTimer = null;
+        play();
+      }, 220);
+    }
+    card.addEventListener("mouseenter", schedule);
+    card.addEventListener("aev:resume-preview", schedule);
+    card.addEventListener("mouseleave", card.__stopPreview);
+  }
+
+  /** 效果和预设共用。帧序列先预加载再播放，避免切换背景时闪烁。 */
   function attachPreview(thumb, card, preview, isAnimated, stillIndex) {
     var stillUrl = preview.stillSrc ? dataUrl(preview.stillSrc) : "";
     /* 统一 cover 居中。
@@ -266,8 +289,6 @@ var AEV_Library = (function () {
     thumb.style.backgroundSize = "cover";
     thumb.style.backgroundPosition = "center";
     if (preview.webpSrc) {
-      thumb.style.backgroundSize = "cover";
-      thumb.style.backgroundPosition = "center";
       stillUrl = stillUrl || dataUrl(preview.webpSrc);
       thumb.style.backgroundImage = 'url("' + stillUrl + '")';
       var animated = document.createElement("img");
@@ -275,45 +296,21 @@ var AEV_Library = (function () {
       animated.alt = "";
       animated.src = stillUrl;
       thumb.appendChild(animated);
-      var webpTimer = null;
-      var showingAnimation = false;
       var stopWebp = function () {
-        if (webpTimer) {
-          clearTimeout(webpTimer);
-          webpTimer = null;
-        }
-        showingAnimation = false;
         animated.onload = null;
         animated.classList.remove("playing");
         animated.classList.add("still");
         if (animated.getAttribute("src") !== stillUrl) animated.src = stillUrl;
-        for (var s = 0; s < activePreviewStops.length; s++) {
-          if (activePreviewStops[s] === stopWebp) {
-            activePreviewStops.splice(s, 1);
-            break;
-          }
-        }
       };
       var startWebp = function () {
-        if (!isAnimated || Number(preview.frames) <= 1) return;
-        if (showingAnimation || webpTimer || Date.now() < previewSuppressUntil) return;
-        webpTimer = setTimeout(function () {
-          webpTimer = null;
-          showingAnimation = true;
-          animated.onload = function () {
-            if (!showingAnimation) return;
-            animated.classList.remove("still");
-            animated.classList.add("playing");
-          };
-          animated.src = dataUrl(preview.webpSrc);
-          if (activePreviewStops.indexOf(stopWebp) < 0) activePreviewStops.push(stopWebp);
-        }, 220);
+        animated.onload = function () {
+          animated.classList.remove("still");
+          animated.classList.add("playing");
+        };
+        animated.src = dataUrl(preview.webpSrc);
       };
       if (isAnimated && Number(preview.frames) > 1) {
-        card.addEventListener("mouseenter", startWebp);
-        // 滚轮滚动不会重新触发 mouseenter；滚动结束后由全局恢复事件补播。
-        card.addEventListener("aev:resume-preview", startWebp);
-        card.addEventListener("mouseleave", stopWebp);
+        bindHoverPreview(card, startWebp, stopWebp);
       }
       return;
     }
@@ -330,7 +327,6 @@ var AEV_Library = (function () {
     frameDelay = Math.max(16, Math.round(frameDelay));
     var frameIndex = 0;
     var playTimer = null;
-    var hoverTimer = null;
     var showFrame = function (index) {
       thumb.style.backgroundImage =
         'url("' + framePath(preview.frameSrc, index) + '")';
@@ -339,22 +335,17 @@ var AEV_Library = (function () {
       if (!playTimer) return;
       clearInterval(playTimer);
       playTimer = null;
-      for (var i = 0; i < activePreviewStops.length; i++) {
-        if (activePreviewStops[i] === stop) {
-          activePreviewStops.splice(i, 1);
-          break;
-        }
-      }
+      if (stillUrl) thumb.style.backgroundImage = 'url("' + stillUrl + '")';
+      else showFrame(still);
     };
     var startPlaying = function () {
-      if (playTimer || Date.now() < previewSuppressUntil) return;
+      if (activePreviewCard !== card || playTimer || Date.now() < previewSuppressUntil) return;
       frameIndex = 0;
       showFrame(frameIndex);
       playTimer = setInterval(function () {
         frameIndex = (frameIndex + 1) % frameCount;
         showFrame(frameIndex);
       }, frameDelay);
-      activePreviewStops.push(stop);
     };
     var play = function () {
       if (!isAnimated || playTimer || frameCount < 2 || Date.now() < previewSuppressUntil) return;
@@ -379,22 +370,7 @@ var AEV_Library = (function () {
     if (stillUrl) thumb.style.backgroundImage = 'url("' + stillUrl + '")';
     else showFrame(still);
     if (isAnimated && frameCount > 1) {
-      card.addEventListener("mouseenter", function () {
-        if (hoverTimer) clearTimeout(hoverTimer);
-        hoverTimer = setTimeout(function () {
-          hoverTimer = null;
-          play();
-        }, 220);
-      });
-      // 滚动停止后，鼠标可能已经停在卡片上，但不会再发 mouseenter。
-      card.addEventListener("aev:resume-preview", play);
-      card.addEventListener("mouseleave", function () {
-        if (hoverTimer) {
-          clearTimeout(hoverTimer);
-          hoverTimer = null;
-        }
-        stop();
-      });
+      bindHoverPreview(card, play, stop);
     }
   }
 
@@ -539,7 +515,7 @@ var AEV_Library = (function () {
       };
       slot.__unmount = function () {
         if (!card) return;
-        stopAllPreviewPlayback();
+        if (activePreviewCard === card) stopAllPreviewPlayback();
         if (card.parentNode === slot) slot.removeChild(card);
         card = null;
         slot.classList.remove("mounted");
@@ -559,7 +535,8 @@ var AEV_Library = (function () {
     }
 
     var scrollRoot = container.closest(".preset-main, main") || null;
-    lazyCardObserver = new IntersectionObserver(function (entries) {
+    lazyCardObserver = new IntersectionObserver(function (entries, observer) {
+      if (observer !== lazyCardObserver) return;
       for (var i = 0; i < entries.length; i++) {
         var slot = entries[i].target;
         if (entries[i].isIntersecting) slot.__mount();
@@ -651,6 +628,7 @@ var AEV_Library = (function () {
     else state.recentPresetIds[String(id)] = true;
   }
   function render() {
+    if (state.view !== "effects") return;
     stopAllPreviewPlayback();
     state.recentEffectIds = recentIdsFor("effects", state.items, function (item) { return item.matchName; });
     var visible = AEV_ViewModel.filterItems(state.items, {
@@ -799,6 +777,7 @@ var AEV_Library = (function () {
     state.lang = lang;
     /* 静态文案：HTML 上标了 data-i18n 的全部换掉（按钮 title、占位符…） */
     if (typeof AEV_applyI18n === "function") AEV_applyI18n(lang);
+    if (window.AEV_Orbit) AEV_Orbit.sync();
     /* 底栏那条是上一次操作留下的、用旧语言拼出来的字符串，
        语言一换它就不再匹配 —— 直接回到「就绪」 */
     setStatus(L("status.ready"), false);
@@ -808,7 +787,7 @@ var AEV_Library = (function () {
       AEV_CurveUI.relang();
     }
     if (window.AEV_MaterialsUI) AEV_MaterialsUI.setLanguage(lang);
-    if (state.presets.length) renderPresetList();
+    if (state.view === "presets") renderPresetList();
     var presetDeleteText = byId("presetDeleteText");
     var presetDeleteDialog = byId("presetDeleteDialog");
     if (presetDeleteDialog && !presetDeleteDialog.hidden && presetDeleteText) {
@@ -903,7 +882,8 @@ var AEV_Library = (function () {
     var size = (bounds.width - (columns - 1) * THUMB_GRID_GAP) / columns;
     // .grid 在 compact 下把间距收到 6px；按实际间距反推卡片宽度，
     // 让 --view-size 仍然等于真实列宽（预设网格没有 compact 间距规则）。
-    if (grid && grid.classList.contains("grid") && size < THUMB_COMPACT) {
+    var compact = size < THUMB_COMPACT;
+    if (grid && grid.classList.contains("grid") && compact) {
       size = (bounds.width - (columns - 1) * 6) / columns;
     }
     size = Math.round(size * 100) / 100;
@@ -921,7 +901,7 @@ var AEV_Library = (function () {
     document.documentElement.style.setProperty("--card-text-gap", textGap.toFixed(1) + "px");
 
     if (grid) {
-      grid.classList.toggle("compact", size < THUMB_COMPACT);
+      grid.classList.toggle("compact", compact);
       grid.style.gridTemplateColumns = "repeat(" + columns + ", minmax(0, 1fr))";
     }
     var output = byId("thumbSizeValue");
@@ -1232,7 +1212,6 @@ var AEV_Library = (function () {
   var FRAME_IMAGE_LIMIT = 120;
   var frameImages = {};
   var frameImageOrder = [];
-  var activePreviewStops = [];
   var previewSuppressUntil = 0;
   var previewResumeTimer = null;
 
@@ -1260,11 +1239,7 @@ var AEV_Library = (function () {
   }
 
   function stopAllPreviewPlayback() {
-    var stops = activePreviewStops;
-    activePreviewStops = [];
-    for (var i = 0; i < stops.length; i++) {
-      try { stops[i](); } catch (e) {}
-    }
+    if (activePreviewCard) activePreviewCard.__stopPreview();
   }
 
   function resumeHoveredPreviews() {
@@ -1510,11 +1485,8 @@ var AEV_Library = (function () {
   }
 
   /** 载入用户自建的预设库（默认目录，或 Hub 设置的预设根目录） */
-  function loadPresetLibrary(done, skipRender) {
-    if (!state.extensionPath) {
-      if (done) done();
-      return;
-    }
+  function loadPresetLibrary() {
+    if (!state.extensionPath) return;
     loadPresetRoot(function () {
       loadPresetOrganizer(function () {
         engine("AEV_Presets.libraryJson()", function (result) {
@@ -1524,17 +1496,13 @@ var AEV_Library = (function () {
               state.lang === "zh" ? "读取预设库失败" : "Failed to read preset library",
               true
             );
-            if (done) done();
             return;
           }
           state.presets = data.items || [];
           state.presetFolders = data.folders || [];
           state.presetFolder = data.folder || "";
           prunePresetFavorites(function () {
-            loadPresetIndex(function () {
-              if (!skipRender || state.view === "presets") renderPresetList();
-              if (done) done();
-            });
+            loadPresetIndex(renderPresetList);
           });
         });
       });
@@ -1599,6 +1567,7 @@ var AEV_Library = (function () {
   var lastPresetBase = [];
 
   function renderPresetList() {
+    if (state.view !== "presets") return;
     stopAllPreviewPlayback();
     var list = byId("presetList");
     if (!list) return;
@@ -2368,26 +2337,37 @@ var AEV_Library = (function () {
     document.documentElement.setAttribute("data-card-style", value);
   }
 
+  var panelPrefsPath = "";
+
+  function applyPanelPreferences(text) {
+    var doc;
+    try {
+      doc = JSON.parse(text.replace(/^\uFEFF/, ""));
+    } catch (e) {
+      return;
+    }
+    if (!doc) return;
+    applyPanelTheme(doc.theme);
+    applyPanelCardStyle(doc.cardStyle);
+    if (window.AEV_Orbit) AEV_Orbit.setLayout(doc.panelNav);
+    var lang = doc.panelLang;
+    if ((lang === "zh" || lang === "en") && lang !== state.lang) setLanguage(lang);
+  }
+
   function loadPanelPreferences() {
+    // AE 2021 切回停靠面板时不一定触发 focus。记住路径后直接读本地小文件，
+    // 避免每次鼠标进入都在 AE 主线程排队执行两段脚本。
+    if (panelPrefsPath && window.cep && window.cep.fs && window.cep.fs.readFile) {
+      var result = window.cep.fs.readFile(panelPrefsPath);
+      if (!result.err) applyPanelPreferences(result.data);
+      return;
+    }
     if (!window.Bridge || typeof Bridge.readTextFile !== "function") return;
     Bridge.getDocsPath(function (docs) {
       if (!docs) return;
-      Bridge.readTextFile(docs + "/DreamEngine/ui_prefs.json", function (res) {
-        if (!res || res.indexOf("OK:") !== 0) return;
-        var text = res.slice(3);
-        if (text.charCodeAt(0) === 65279) text = text.substring(1);
-        var doc = null;
-        try {
-          doc = JSON.parse(text);
-        } catch (e) {
-          return;
-        }
-        applyPanelTheme(doc && doc.theme);
-        applyPanelCardStyle(doc && doc.cardStyle);
-        var lang = doc && String(doc.panelLang || "");
-        if (lang !== "zh" && lang !== "en") return;
-        if (lang === state.lang) return;
-        setLanguage(lang);
+      panelPrefsPath = docs + "/DreamEngine/ui_prefs.json";
+      Bridge.readTextFile(panelPrefsPath, function (res) {
+        if (res && res.indexOf("OK:") === 0) applyPanelPreferences(res.slice(3));
       });
     });
   }
@@ -2405,6 +2385,10 @@ var AEV_Library = (function () {
     var previous = state.view;
     if (previous !== view) {
       stopAllPreviewPlayback();
+      if (lazyCardObserver) {
+        lazyCardObserver.disconnect();
+        lazyCardObserver = null;
+      }
       // 切到曲线 / 素材库时预览卡片整块卸载，缓存的帧图与 base64 也不会
       // 再被用到；释放掉，让面板回到非预览视图时内存真正降下来。
       if (view === "curve" || view === "materials") clearPreviewCaches();
@@ -2421,6 +2405,7 @@ var AEV_Library = (function () {
         tab.setAttribute("aria-selected", key === view ? "true" : "false");
       }
     }
+    if (window.AEV_Orbit) AEV_Orbit.sync();
     syncThumbControl(view);
 
     if (view === "effects") {
@@ -2460,6 +2445,7 @@ var AEV_Library = (function () {
     byId("tabCurve").addEventListener("click", function () { setView("curve"); });
     byId("tabMaterials").addEventListener("click", function () { setView("materials"); });
     bindViewSearch();
+    document.documentElement.addEventListener("mouseenter", loadPanelPreferences);
     window.addEventListener("focus", function () {
       refreshPresetPreviews();
       loadPanelPreferences();
@@ -2548,28 +2534,36 @@ var AEV_Library = (function () {
       });
     }
 
-    /* 面板被拖宽或拖窄时重算列数上下限与实际卡片宽度。
-       列数保持用户偏好，但会被当前宽度强制收敛到可用范围。 */
-    var resizeTimer = null;
-    window.addEventListener("resize", function () {
-      if (resizeTimer) clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(function () {
-        syncThumbControl(state.view);
-      }, 120);
-    });
+    // 拖动分类栏和滚动条出现时，窗口尺寸不变，网格的可用宽度仍会改变。
+    if (window.ResizeObserver) {
+      var widths = {};
+      var gridObserver = new ResizeObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          var grid = entries[i].target;
+          var width = Math.round(entries[i].contentRect.width);
+          if (widths[grid.id] === width) continue;
+          widths[grid.id] = width;
+          if (width && grid.id === thumbGridId(state.view)) {
+            window.requestAnimationFrame(syncThumbLayout);
+          }
+        }
+      });
+      gridObserver.observe(byId("previewGrid"));
+      gridObserver.observe(byId("presetList"));
+      gridObserver.observe(byId("materialGrid"));
+    } else {
+      window.addEventListener("resize", syncThumbLayout);
+    }
 
     loadPreviewRoot(function () {
       refresh(function (error) {
-      // 面板每次重新载入时只刷新一次；AE 运行期间不再轮询外部文件变化。
-      // 同时清一次上一轮异常中断留下的 DE_* 临时对象。
-      if (!error && state.extensionPath) {
-        engine("AEV_PreviewGen.cleanupArtifacts()", function () {
-          loadPresetLibrary(null, true);
-        });
-      } else {
-        loadPresetLibrary(null, true);
-      }
-    });
+        // 启动时清理上一轮异常中断留下的 DE_* 临时对象。
+        if (!error && state.extensionPath) {
+          engine("AEV_PreviewGen.cleanupArtifacts()", loadPresetLibrary);
+        } else {
+          loadPresetLibrary();
+        }
+      });
     });
   }
 

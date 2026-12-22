@@ -102,6 +102,12 @@ async function run() {
       main: wideMain.getBoundingClientRect().width
     };
 
+    wideHandle.dispatchEvent(new MouseEvent("mousedown", { clientX: 300, buttons: 1 }));
+    window.dispatchEvent(new Event("blur"));
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 100 }));
+    result.afterBlur = wideAside.getBoundingClientRect().width;
+    result.dragging = document.body.classList.contains("is-resizing-sidebar");
+
     result.handles = document.querySelectorAll("[data-sidebar-resizer]").length;
     result.after = after;
     result.deltas = deltas;
@@ -158,4 +164,6 @@ assert.notEqual(
   "the effect and preset sidebars must retain independent widths",
 );
 assert.ok(result.maxDrag.main >= 118, `main panel collapsed to ${result.maxDrag.main}px`);
+assert.equal(result.dragging, false, "leaving the panel must end a drag");
+assert.equal(result.afterBlur, result.maxDrag.aside, "pointer motion after blur changed the sidebar");
 console.log("[PASS] 效果与预设分类栏可独立拖动并保留各自宽度；素材分类栏固定");

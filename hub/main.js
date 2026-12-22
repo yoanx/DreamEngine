@@ -720,6 +720,7 @@ function registerIpc() {
   /* 面板界面偏好（语言）：面板没有设置页，统一在这里改 */
   ipcMain.handle("ui-prefs:read", () => uiPrefs.read(paths));
   ipcMain.handle("ui-prefs:setPanelLang", (_event, lang) => uiPrefs.setPanelLang(paths, lang));
+  ipcMain.handle("ui-prefs:setPanelNav", (_event, layout) => uiPrefs.setPanelNav(paths, layout));
   ipcMain.handle("ui-prefs:setTheme", (_event, theme) => {
     const result = uiPrefs.setTheme(paths, theme);
     if (result.ok) applyTitleBarTheme(result.doc.theme);

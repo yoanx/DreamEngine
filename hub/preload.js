@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("hub", {
   setPanelLanguage: (lang) => ipcRenderer.invoke("ui-prefs:setPanelLang", lang),
   setTheme: (theme) => ipcRenderer.invoke("ui-prefs:setTheme", theme),
   setCardStyle: (cardStyle) => ipcRenderer.invoke("ui-prefs:setCardStyle", cardStyle),
+  setPanelNav: (layout) => ipcRenderer.invoke("ui-prefs:setPanelNav", layout),
   listBackgrounds: () => ipcRenderer.invoke("backgrounds:list"),
   addBackground: () => ipcRenderer.invoke("backgrounds:add"),
 

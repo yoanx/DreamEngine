@@ -13,7 +13,7 @@ const THEMES = ["dark", "light"];
 const CARD_STYLES = ["below", "overlay"];
 
 function emptyDoc() {
-  return { version: 1, panelLang: "zh", theme: "dark", cardStyle: "below", aeExe: "" };
+  return { version: 1, panelLang: "zh", theme: "dark", cardStyle: "below", panelNav: "orbit", aeExe: "" };
 }
 
 function read(paths) {
@@ -38,6 +38,7 @@ function read(paths) {
     panelLang: LANGS.includes(lang) ? lang : "zh",
     theme: THEMES.includes(theme) ? theme : "dark",
     cardStyle: CARD_STYLES.includes(cardStyle) ? cardStyle : "below",
+    panelNav: doc && doc.panelNav === "classic" ? "classic" : "orbit",
     aeExe: String((doc && doc.aeExe) || "").trim(),
   };
 }
@@ -77,6 +78,14 @@ function setCardStyle(paths, cardStyle) {
   return { ok: true, doc };
 }
 
+function setPanelNav(paths, layout) {
+  const doc = read(paths);
+  if (layout !== "orbit" && layout !== "classic") return { ok: false, reason: "invalid_panel_nav", doc };
+  doc.panelNav = layout;
+  write(paths, doc);
+  return { ok: true, doc };
+}
+
 function setAeExe(paths, exe) {
   const value = String(exe || "").trim();
   if (!value || !path.isAbsolute(value) || path.basename(value).toLowerCase() !== "afterfx.exe") {
@@ -112,6 +121,7 @@ module.exports = {
   setPanelLang,
   setTheme,
   setCardStyle,
+  setPanelNav,
   setAeExe,
   clearAeExe,
 };

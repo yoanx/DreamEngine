@@ -7,6 +7,23 @@ const path = require("node:path");
 const { createPaths } = require("../core/paths");
 const uiPrefs = require("../core/ui_prefs");
 
+test("AE 导航从旧偏好默认进入圆形布局，切换时保留语言、主题、卡片及 AE 路径", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "de-panel-nav-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const paths = { uiPrefs: path.join(dir, "prefs.json") };
+  assert.equal(uiPrefs.read(paths).panelNav, "orbit");
+  const old = { version: 1, panelLang: "en", theme: "light", cardStyle: "overlay", aeExe: "AfterFX.exe" };
+  uiPrefs.write(paths, old);
+  assert.equal(uiPrefs.read(paths).panelNav, "orbit");
+  assert.equal(uiPrefs.setPanelNav(paths, "classic").ok, true);
+  assert.equal(uiPrefs.setPanelNav(paths, "bad").ok, false);
+  assert.deepEqual(uiPrefs.read(paths), { ...old, panelNav: "classic" });
+  uiPrefs.setTheme(paths, "dark");
+  assert.equal(uiPrefs.read(paths).panelNav, "classic");
+  assert.equal(uiPrefs.setPanelNav(paths, "orbit").ok, true);
+  assert.deepEqual(uiPrefs.read(paths), { ...old, theme: "dark", panelNav: "orbit" });
+});
+
 test("ui_prefs：缺文件回退中文，非法语言不落盘", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "de-ui-prefs-"));
   const paths = createPaths({
