@@ -1,9 +1,10 @@
 {
  "version": 1,
- "format": "webp-frame-sequence",
+ "format": "webp",
  "quality": 80,
- "items": 615,
- "files": 16689,
- "bytes": 109033488,
- "generatedAt": "2026-11-18T10:07:34.996Z"
+ "items": 688,
+ "animated": 595,
+ "files": 1283,
+ "bytes": 130574334,
+ "generatedAt": "2026-12-25T15:54:35.375Z"
 }

@@ -465,6 +465,8 @@ var AEV_PresetPreview = (function () {
             textOnly: false,
             hasText: false,
             hasEffects: false,
+            hasVectorShapes: false,
+            usesLayerOutPoint: false,
             known: false,
             category: category,
             stageKind: presetStageKind(category, false, presetPath, false)
@@ -483,6 +485,10 @@ var AEV_PresetPreview = (function () {
             var hasEffects = data.indexOf("ADBE Effect Parade") >= 0;
             info.hasText = hasText;
             info.hasEffects = hasEffects;
+            info.hasVectorShapes = data.indexOf("ADBE Root Vectors Group") >= 0 &&
+                data.indexOf("ADBE Vector Shape") >= 0;
+            info.usesLayerOutPoint = category.toLowerCase() === "adobe express" &&
+                data.indexOf("thisLayer.outPoint") >= 0;
             info.textOnly = hasText && !hasEffects;
             info.stageKind = presetStageKind(info.category, info.textOnly, presetPath, hasText);
         } catch (e) {}
@@ -726,7 +732,7 @@ var AEV_PresetPreview = (function () {
     }
 
     /** Shapes 预设优先使用真实 Shape Layer；旧版 AE 失败时退回可见纯色层。 */
-    function addShapeStage(comp, size, trash, fps, sheetIndex) {
+    function addShapeStage(comp, size, trash, fps, sheetIndex, hasVectorShapes) {
         var stage = app.project.items.addComp(
             "DE_preset_shape_stage_" + pad(sheetIndex, 3),
             TEXT_STAGE_WIDTH, TEXT_STAGE_HEIGHT, 1, MAX_SPAN_SECONDS + 2, fps
@@ -738,13 +744,16 @@ var AEV_PresetPreview = (function () {
         try {
             body = stage.layers.addShape();
             body.name = "body";
-            var root = body.property("ADBE Root Vectors Group");
-            var group = root.addProperty("ADBE Vector Group");
-            var contents = group.property("ADBE Vectors Group");
-            var rect = contents.addProperty("ADBE Vector Shape - Rect");
-            rect.property("ADBE Vector Rect Size").setValue([600, 600]);
-            var fill = contents.addProperty("ADBE Vector Graphic - Fill");
-            fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
+            // 自带图形的预设会把自己的矢量组追加在示例矩形下面。
+            if (!hasVectorShapes) {
+                var root = body.property("ADBE Root Vectors Group");
+                var group = root.addProperty("ADBE Vector Group");
+                var contents = group.property("ADBE Vectors Group");
+                var rect = contents.addProperty("ADBE Vector Shape - Rect");
+                rect.property("ADBE Vector Rect Size").setValue([600, 600]);
+                var fill = contents.addProperty("ADBE Vector Graphic - Fill");
+                fill.property("ADBE Vector Fill Color").setValue([0.18, 0.68, 0.76, 1]);
+            }
             body.property("ADBE Transform Group").property("ADBE Position")
                 .setValue([TEXT_STAGE_WIDTH / 2, TEXT_STAGE_HEIGHT / 2]);
         } catch (eShape) {
@@ -758,6 +767,34 @@ var AEV_PresetPreview = (function () {
         }
         var nested = addStageToOutput(comp, stage, size);
         return { layer: nested, targets: [{ comp: stage, layer: body }] };
+    }
+
+    // 图表以左下角为原点，长计数器也常超出正方形取景框。用整段的包围盒
+    // 一次性调整预览图层，避免动画中途缩放或覆盖预设自带的变换动画。
+    function fitStageArtwork(layer, duration) {
+        try {
+            var transform = layer.property("ADBE Transform Group");
+            var anchor = transform.property("ADBE Anchor Point");
+            var scale = transform.property("ADBE Scale");
+            var position = transform.property("ADBE Position");
+            if (anchor.isTimeVarying || scale.isTimeVarying || position.isTimeVarying) return false;
+            var left = 1e9, top = 1e9, right = -1e9, bottom = -1e9;
+            for (var i = 0; i <= 12; i++) {
+                var rect = layer.sourceRectAtTime(duration * i / 12, false);
+                if (!(rect.width > 0 && rect.height > 0)) continue;
+                left = Math.min(left, rect.left);
+                top = Math.min(top, rect.top);
+                right = Math.max(right, rect.left + rect.width);
+                bottom = Math.max(bottom, rect.top + rect.height);
+            }
+            var extent = Math.max(right - left, bottom - top);
+            if (!(extent > 0)) return false;
+            var percent = Math.min(200, TEXT_STAGE_HEIGHT * 84 / extent);
+            anchor.setValue([(left + right) / 2, (top + bottom) / 2]);
+            position.setValue([TEXT_STAGE_WIDTH / 2, TEXT_STAGE_HEIGHT / 2]);
+            scale.setValue([percent, percent]);
+            return true;
+        } catch (eFit) { return false; }
     }
 
     /** 转场直接落在输出合成里：前景默认图，后景第二张照片，预设只作用前景。 */
@@ -980,7 +1017,7 @@ var AEV_PresetPreview = (function () {
                 backgroundInfo = { layer: addWaveformStage(comp, size), targets: [] };
                 effectiveBackground = "audio";
             } else if (stageKind === "shape") {
-                backgroundInfo = addShapeStage(comp, size, trash, fps, sheetIndex);
+                backgroundInfo = addShapeStage(comp, size, trash, fps, sheetIndex, preset.hasVectorShapes);
                 effectiveBackground = "shape";
             } else if (stageKind === "transition") {
                 backgroundInfo = addTransitionStage(comp, size, trash, fps, sheetIndex, extensionPath);
@@ -1061,11 +1098,14 @@ var AEV_PresetPreview = (function () {
                     "|animators+" + (after.textAnimators - before.textAnimators) +
                     "|masks+" + (after.masks - before.masks));
                 if (!grew(before, after)) return false;
-                recenterTextLayer(
-                    stage, layer,
-                    TEXT_STAGE_WIDTH / 2, TEXT_STAGE_HEIGHT / 2,
-                    MAX_SPAN_SECONDS
-                );
+                var counter = /[\\\/]Text[\\\/]Number Counters[\\\/]/i.test(presetPath);
+                if (!counter || !fitStageArtwork(layer, MAX_SPAN_SECONDS)) {
+                    recenterTextLayer(
+                        stage, layer,
+                        TEXT_STAGE_WIDTH / 2, TEXT_STAGE_HEIGHT / 2,
+                        MAX_SPAN_SECONDS
+                    );
+                }
                 var nested = comp.layers.add(stage);
                 try {
                     var nestedTransform = nested.property("ADBE Transform Group");
@@ -1102,6 +1142,9 @@ var AEV_PresetPreview = (function () {
             } else if (stageKind === "shape") {
                 try {
                     applyToTargets(backgroundInfo.targets, file);
+                    if (preset.hasVectorShapes) {
+                        fitStageArtwork(backgroundInfo.targets[0].layer, EXPRESSION_SPAN_SECONDS);
+                    }
                     attempts.push("shapeStage|applied");
                     applied = true;
                 } catch (eShapeApply) {
@@ -1185,6 +1228,17 @@ var AEV_PresetPreview = (function () {
             } catch (eDur) {}
 
             var renderStart = Math.max(0, start);
+            // 文字底色在时长为两秒的初始合成中创建，延长合成后也要延长底色层。
+            if (stageKind === "text" && effectiveBackground === "text") {
+                bgLayer.outPoint = comp.duration;
+            }
+            // Adobe Express 退场表达式从目标图层的出点倒推时间。默认素材比
+            // 预览长，沿用素材出点时整段退场都会落在渲染范围之外。
+            if (preset.usesLayerOutPoint) {
+                for (var ti = 0; ti < backgroundInfo.targets.length; ti++) {
+                    backgroundInfo.targets[ti].layer.outPoint = renderStart + span;
+                }
+            }
             queueItem = opts.targetQueueItem
                 ? opts.targetQueueItem.duplicate()
                 : app.project.renderQueue.items.add(comp);

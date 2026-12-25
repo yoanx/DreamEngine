@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const HUB = resolve(ROOT, "hub");
@@ -168,17 +168,48 @@ test("干净资源不夹带开发机的运行时预览和索引", () => {
   assert.equal(existsSync(resolve(data, "preset_plugin_manifest.json")), false);
 });
 
-test("安装包包含 AE 内置预设 WebP 帧包并部署 bundled 索引", () => {
+test("安装包保留旧版预览，补齐 AE 2026，跨版本共用同一份 WebP", async () => {
   const release = resolve(ROOT, "hub/build/release/panel");
   const manifestPath = resolve(release, "presets/manifest.json");
   const previewRoot = resolve(release, "previews/bundled/presets");
   assert.ok(existsSync(manifestPath));
   assert.ok(existsSync(previewRoot));
   const manifest = readJson(manifestPath);
-  assert.equal(manifest.items.length, 615);
-  // 多帧条目存单文件动画（webpSrc），单帧条目仍保留帧模板（frameSrc）
-  assert.ok(manifest.items.every((item) => (item.webpSrc || item.frameSrc || "").endsWith(".webp")));
-  assert.ok(manifest.items.some((item) => item.webpSrc && item.webpSrc.endsWith(".webp")));
+  const report = readJson(resolve(release, "presets/build-report.json"));
+  const identity = require(resolve(release, "extension/js/preset_identity.js"));
+  const keys = new Set();
+  const files = new Set();
+  let bytes = 0;
+  assert.equal(manifest.items.length, report.items);
+  assert.ok(manifest.items.length >= 615 + 73);
+  for (const item of manifest.items) {
+    const key = identity.key(item);
+    assert.ok(key && !keys.has(key), "缺少或重复的预设标识 " + key);
+    keys.add(key);
+    assert.equal(item.src, item.stillSrc);
+    assert.ok(item.stillFrame >= 0 && item.stillFrame < item.frames, key);
+    if (item.frames > 1) {
+      assert.ok(item.webpSrc, key);
+    } else {
+      assert.equal(item.frameSrc.replace("%04d", "0000"), item.src);
+    }
+    for (const file of [item.stillSrc, item.webpSrc].filter(Boolean)) {
+      assert.match(file, /^previews\/bundled\/presets\/[^/]+\/[^/]+\.webp$/);
+      assert.ok(!files.has(file), "预览路径冲突 " + file);
+      files.add(file);
+      bytes += statSync(resolve(release, file)).size;
+    }
+    if (key.startsWith("adobe express/out/")) {
+      assert.ok(item.frames > 1, key);
+      const meta = await sharp(resolve(release, item.webpSrc)).metadata();
+      assert.equal(meta.pages, item.frames, key);
+    }
+  }
+  assert.equal([...keys].filter(k => k.startsWith("adobe express/")).length, 27);
+  assert.equal([...keys].filter(k => k.startsWith("text/number counters/")).length, 4);
+  assert.equal(files.size, report.files);
+  assert.equal(bytes, report.bytes);
+  assert.equal(manifest.items.filter(i => i.animated).length, report.animated);
   assert.match(read(resolve(ROOT, "tools/install_dreamengine.ps1")), /bundled_preset_manifest\.json/);
 });
 test("L1 打包根据实际 WebP 页数生成静态预览索引", async () => {
@@ -267,6 +298,24 @@ test("L1 包内的动态效果保留多帧 WebP 序列并排除静态名单", ()
   assert.equal(staticNames.has(animated.matchName), false);
 });
 
+// 隔离权限检测和文档目录。读到开发机已开启的脚本权限会在测试中启动真实 AE 扫描插件。
+function runInstaller(root, source, target, ...options) {
+  const env = {
+    ...process.env,
+    APPDATA: join(root, "appdata"),
+    LOCALAPPDATA: join(root, "localappdata"),
+    TEMP: join(root, "temp"),
+    TMP: join(root, "temp"),
+  };
+  for (const folder of [env.APPDATA, env.LOCALAPPDATA, env.TEMP]) mkdirSync(folder, { recursive: true });
+  execFileSync("powershell.exe", [
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+    resolve(ROOT, "tools/install_dreamengine.ps1"),
+    "-Source", source, "-Target", target, "-DocumentsRoot", join(root, "docs"),
+    "-NoDebugMode", "-Quiet", ...options,
+  ], { cwd: ROOT, env, stdio: "pipe" });
+}
+
 test("-UpdateL1 用安装包内 WebP 覆盖同名旧文件", () => {
   const root = mkdtempSync(join(tmpdir(), "de-install-l1-overwrite-"));
   try {
@@ -300,29 +349,21 @@ test("-UpdateL1 用安装包内 WebP 覆盖同名旧文件", () => {
     writeFileSync(join(targetBuiltin, "ADBE Preview.webp"), "old", "utf8");
     writeFileSync(join(target, "data", "preset_manifest.json"), "user-presets", "utf8");
 
-    const env = {
-      ...process.env,
-      LOCALAPPDATA: join(root, "localappdata"),
-      TEMP: join(root, "temp"),
-      TMP: join(root, "temp"),
-    };
-    mkdirSync(env.LOCALAPPDATA, { recursive: true });
-    mkdirSync(env.TEMP, { recursive: true });
-    execFileSync("powershell.exe", [
-      "-NoProfile",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      resolve(ROOT, "tools/install_dreamengine.ps1"),
-      "-Source",
-      source,
-      "-Target",
-      target,
-      "-UpdateL1",
-      "-NoDebugMode",
-      "-Quiet",
-    ], { cwd: ROOT, env, stdio: "pipe" });
+    const release = resolve(HUB, "build/release/panel");
+    const item = readJson(join(release, "presets/manifest.json")).items.find(i => i.path.includes("/Adobe Express/Out/"));
+    mkdirSync(join(source, "presets"), { recursive: true });
+    writeFileSync(join(source, "presets/manifest.json"), JSON.stringify({ version: 1, items: [item] }));
+    for (const file of [item.src, item.webpSrc]) {
+      mkdirSync(dirname(join(source, file)), { recursive: true });
+      writeFileSync(join(source, file), readFileSync(join(release, file)));
+    }
+    writeFileSync(join(target, "data/bundled_preset_manifest.json"), '{"version":1,"items":[]}');
+    runInstaller(root, source, target, "-UpdateL1");
 
+    assert.deepEqual(readJson(join(target, "data/bundled_preset_manifest.json")).items, [item]);
+    for (const file of [item.src, item.webpSrc]) {
+      assert.deepEqual(readFileSync(join(target, "data", file)), readFileSync(join(release, file)));
+    }
     assert.equal(readFileSync(join(targetBuiltin, "ADBE Preview.webp"), "utf8"), "packaged");
     assert.deepEqual(
       readJson(join(target, "data", "animated.json")),
@@ -363,27 +404,7 @@ test("升级时旧内置索引会自动切换为安装包内的 WebP 帧序列",
     }), "utf8");
     writeFileSync(join(target, "data", "preset_manifest.json"), "user-presets", "utf8");
 
-    const env = {
-      ...process.env,
-      LOCALAPPDATA: join(root, "localappdata"),
-      TEMP: join(root, "temp"),
-      TMP: join(root, "temp"),
-    };
-    mkdirSync(env.LOCALAPPDATA, { recursive: true });
-    mkdirSync(env.TEMP, { recursive: true });
-    execFileSync("powershell.exe", [
-      "-NoProfile",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      resolve(ROOT, "tools/install_dreamengine.ps1"),
-      "-Source",
-      source,
-      "-Target",
-      target,
-      "-NoDebugMode",
-      "-Quiet",
-    ], { cwd: ROOT, env, stdio: "pipe" });
+    runInstaller(root, source, target);
 
     assert.equal(readFileSync(join(target, "data", frameRelative), "utf8"), "packaged-frame");
     assert.equal(readJson(join(target, "data", "manifest.json")).items[0].format, "webp-sequence");
@@ -441,28 +462,7 @@ test("安装升级自动迁移原始 L1、效果和预设预览", () => {
     writeFileSync(join(data, "previews.tsv"), "matchName\tsheet\tcell\tframes\tframeTemplate\tkey\r\n", "utf8");
     writeFileSync(join(data, "plugin_previews.tsv"), "matchName\tsheet\tcell\tframes\tframeTemplate\tkey\r\nPlugin\t0\t0\t1\tthumbs/plugin_%04d.png\tkey\r\n", "utf8");
 
-    const env = {
-      ...process.env,
-      LOCALAPPDATA: join(root, "localappdata"),
-      TEMP: join(root, "temp"),
-      TMP: join(root, "temp"),
-    };
-    mkdirSync(env.LOCALAPPDATA, { recursive: true });
-    mkdirSync(env.TEMP, { recursive: true });
-    execFileSync("powershell.exe", [
-      "-NoProfile",
-      "-ExecutionPolicy",
-      "Bypass",
-      "-File",
-      resolve(ROOT, "tools/install_dreamengine.ps1"),
-      "-Source",
-      source,
-      "-Target",
-      target,
-      "-UpdateL1",
-      "-NoDebugMode",
-      "-Quiet",
-    ], { cwd: ROOT, env, stdio: "pipe" });
+    runInstaller(root, source, target, "-UpdateL1");
 
     assert.ok(existsSync(join(customRoot, "effects", "builtin_0000.png")));
     assert.ok(existsSync(join(customRoot, "effects", "plugin_0000.png")));

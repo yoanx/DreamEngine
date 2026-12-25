@@ -25,7 +25,8 @@ param(
   [switch]$NoDebugMode,
   [switch]$WhatIf,
   [switch]$Quiet,
-  [string]$PanelLang = ""
+  [string]$PanelLang = "",
+  [string]$DocumentsRoot = [Environment]::GetFolderPath("MyDocuments")
 )
 
 $ErrorActionPreference = "Stop"
@@ -80,7 +81,7 @@ if ($ToolsSource) { $toolsSrc = $ToolsSource }
 if ($PanelOnly -and -not (Test-Path -LiteralPath $toolsSrc)) {
   Fail "安装源不完整：缺少 tools 目录（$toolsSrc）"
 }
-$docs     = [Environment]::GetFolderPath("MyDocuments")
+$docs     = $DocumentsRoot
 $userRoot = Join-Path $docs "DreamEngine"
 $userPresets = Join-Path $userRoot "presets"
 $probe = Join-Path $docs "DreamEngineProbe"
@@ -295,8 +296,8 @@ if ($PanelOnly) {
   }
 }
 
-# ---------- 6.4 内置预设预览包（静态 WebP 帧序列） ----------
-# 安装包里的 615 个 AE 自带预设预览放在独立的 bundled 目录，
+# ---------- 6.4 内置预设预览包（WebP 动画和静态图） ----------
+# 各版本 AE 共享的内置预设预览放在独立的 bundled 目录，
 # 用户现场渲染的预览仍保留在 previews/presets 下，二者通过索引合并。
 if ($PanelOnly) {
   Say "仅重装面板：跳过内置预设预览部署" "Gray"
@@ -321,13 +322,14 @@ if ($PanelOnly) {
       } catch {}
     }
     if (-not $bundleCurrent) {
-      Copy-Item -Force $bundledManifestSrc $bundledManifestDst
       if (Test-Path -LiteralPath $bundledPreviewsSrc) {
         Copy-TreeFast $bundledPreviewsSrc (Join-Path $bundlePreviewsDst "bundled")
       }
+      # 索引哈希用于跳过重复部署，文件复制成功后再更新。
+      Copy-Item -Force $bundledManifestSrc $bundledManifestDst
       $bundledCount = 0
       try { $bundledCount = @((Get-Content -LiteralPath $bundledManifestSrc -Raw -Encoding UTF8 | ConvertFrom-Json).items).Count } catch {}
-      Say "内置预设预览已部署：$bundledCount 条（WebP 帧序列）" "Green"
+      Say "内置预设预览已部署：$bundledCount 条（WebP）" "Green"
     } else {
       Say "内置预设预览已是当前版本，跳过重复复制" "Green"
     }

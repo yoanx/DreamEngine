@@ -722,6 +722,9 @@ test("文字预设按 .ffx 内容识别，放在 User Presets 或任意分类都
     [libraryRoot + "/文字/纯文字.ffx"]: textOnly,
     [libraryRoot + "/我的效果/模糊.ffx"]: visualFx,
     [libraryRoot + "/Shapes/圆形.ffx"]: "RIFX ADBE Root Vectors Group ADBE Vector Shape",
+    [installRoot + "/Shapes/变形.ffx"]: "RIFX ADBE Root Vectors Group ADBE Vector Filter - Trim",
+    [installRoot + "/Adobe Express/Out/旋出.ffx"]: "RIFX thisLayer.outPoint - duration",
+    [userRoot + "/普通动画.ffx"]: "RIFX thisLayer.outPoint - duration",
   };
   const pp = loadPresetPreview(files);
 
@@ -756,6 +759,10 @@ test("文字预设按 .ffx 内容识别，放在 User Presets 或任意分类都
   assert.equal(visual.stageKind, "visual");
   const shape = pp.presetInfo(libraryRoot + "/Shapes/圆形.ffx");
   assert.equal(shape.stageKind, "shape");
+  assert.equal(shape.hasVectorShapes, true);
+  assert.equal(pp.presetInfo(installRoot + "/Shapes/变形.ffx").hasVectorShapes, false);
+  assert.equal(pp.presetInfo(installRoot + "/Adobe Express/Out/旋出.ffx").usesLayerOutPoint, true);
+  assert.equal(pp.presetInfo(userRoot + "/普通动画.ffx").usesLayerOutPoint, false);
 
   // 读不到文件时保持旧的分类兜底
   const missing = pp.presetInfo(libraryRoot + "/不存在.ffx");
