@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 
 const catalog = require("../../hub/core/catalog");
+const effects = require("../../hub/core/effects");
 const presets = require("../../hub/core/presets");
 const { createPaths } = require("../../hub/core/paths");
 
@@ -27,6 +28,37 @@ test("readCatalog: 缺失目录返回 no_catalog", () => {
   assert.equal(result.ok, false);
   assert.equal(result.reason, "no_catalog");
   assert.deepEqual(result.items, []);
+});
+
+test("同年两套 AE 的插件目录按完整路径独立，旧目录仅供原安装使用", (t) => {
+  const { root, paths } = makeWorkspace();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const left = path.join(root, "制作", "AE 2026", "Support Files", "AfterFX.exe");
+  const right = path.join(root, "测试", "AE 2026", "Support Files", "AfterFX.exe");
+  const write = (target, aeExe, plugin) => {
+    fs.writeFileSync(target.pluginCatalog, catalog.CATALOG_HEADER.join("\t") + "\n" +
+      [plugin, plugin, "Demo", "Demo", 0, "", 0].join("\t"));
+    fs.writeFileSync(target.pluginCatalogMeta, JSON.stringify({ aeExe, aeMajor: 2026 }));
+  };
+  const names = (exe) => catalog.readCatalog(catalog.forAe(paths, exe)).items.map(i => i.matchName);
+  write(paths, left, "old");
+  assert.deepEqual(names(left), ["old"]);
+  assert.deepEqual(names(right), []);
+  assert.deepEqual(names(""), []);
+  const a = catalog.forAe(paths, left, true);
+  const b = catalog.forAe(paths, right, true);
+  assert.notEqual(a.catalogId, b.catalogId);
+  assert.match(a.catalogId, /^[a-f0-9]{24}$/);
+  write(a, left, "left");
+  write(b, right, "right");
+  assert.deepEqual(names(right), ["right"]);
+  assert.deepEqual(names(left.toUpperCase()), ["left"]);
+  assert.equal(catalog.readCatalogMeta(catalog.forAe(paths, right)).aeExe, right);
+  for (const [exe, plugin] of [[left, "left"], [right, "right"]]) {
+    const rows = effects.list(catalog.forAe(paths, exe)).items.filter(i => i.source === "plugin");
+    assert.deepEqual(rows.map(i => i.matchName), [plugin]);
+  }
+  assert.equal(a.pluginManifest, b.pluginManifest);
 });
 
 test("readCatalog: 合并 rendered / blacklisted / excluded / noPreview", () => {

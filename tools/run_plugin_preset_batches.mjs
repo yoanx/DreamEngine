@@ -204,6 +204,7 @@ function buildPluginIndex() {
     byPath.set(row[1], {
       name: row[0],
       path: row[1],
+      previewKey: row[13] || "",
       sheet,
       folder,
       src: `${prefix}${base}_0000.${frameExt}`,
@@ -229,6 +230,15 @@ function buildPluginIndex() {
       width: cellSize,
       height: cellSize,
     });
+    const item = byPath.get(row[1]);
+    const dir = resolve(PREVIEW_ROOT, "presets", folder);
+    if (item.previewKey && frames > 1 && existsSync(resolve(dir, base + ".webp")) &&
+        existsSync(resolve(dir, base + "_still.webp"))) {
+      item.format = "webp-animated";
+      item.webpSrc = prefix + base + ".webp";
+      item.src = item.stillSrc = prefix + base + "_still.webp";
+      delete item.frameSrc;
+    }
   }
   const items = Array.from(byPath.values());
   writeFileSync(PLUGIN_INDEX, JSON.stringify({ version: 1, items }, null, 1), "utf8");

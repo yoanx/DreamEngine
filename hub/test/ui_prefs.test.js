@@ -17,11 +17,11 @@ test("AE 导航从旧偏好默认进入圆形布局，切换时保留语言、�
   assert.equal(uiPrefs.read(paths).panelNav, "orbit");
   assert.equal(uiPrefs.setPanelNav(paths, "classic").ok, true);
   assert.equal(uiPrefs.setPanelNav(paths, "bad").ok, false);
-  assert.deepEqual(uiPrefs.read(paths), { ...old, panelNav: "classic" });
+  assert.deepEqual(uiPrefs.read(paths), { ...old, panelNav: "classic", aePaths: [], hiddenAePaths: [] });
   uiPrefs.setTheme(paths, "dark");
   assert.equal(uiPrefs.read(paths).panelNav, "classic");
   assert.equal(uiPrefs.setPanelNav(paths, "orbit").ok, true);
-  assert.deepEqual(uiPrefs.read(paths), { ...old, theme: "dark", panelNav: "orbit" });
+  assert.deepEqual(uiPrefs.read(paths), { ...old, theme: "dark", panelNav: "orbit", aePaths: [], hiddenAePaths: [] });
 });
 
 test("ui_prefs：缺文件回退中文，非法语言不落盘", () => {

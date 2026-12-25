@@ -152,7 +152,7 @@ test("AE 面板预设库合并 Hub 的外部 AE 预设索引", () => {
   assert.equal(data.items.some((item) => item.name === "b"), true);
 });
 
-test("AE 2021 使用当前宿主的内置预设，保留 Hub 外部用户库", () => {
+test("AE 面板忽略另一版本的内置和 Adobe 用户预设，保留 DreamEngine 共享库", () => {
   const home = "D:/Adobe/AE 2021/Support Files";
   const other = "D:/Adobe/AE 2026/Support Files";
   const doc = {
@@ -165,6 +165,9 @@ test("AE 2021 使用当前宿主的内置预设，保留 Hub 外部用户库", (
   class Folder {
     constructor(path) { this.fsName = path; this.exists = true; }
     getFiles() {
+      if (this.fsName === "D:/Docs/DreamEngine/presets") return [new File(this.fsName + "/共享.ffx")];
+      if (this.fsName === "D:/Docs/Adobe/After Effects 2021/User Presets") return [new File(this.fsName + "/用户.ffx")];
+      if (this.fsName === other + "/Presets") return [new File(doc.items[0].path)];
       if (this.fsName === home + "/Presets") return [new Folder(this.fsName + "/Text")];
       if (this.fsName === home + "/Presets/Text") return [new File(this.fsName + "/旧版.ffx")];
       return [];
@@ -187,11 +190,15 @@ test("AE 2021 使用当前宿主的内置预设，保留 Hub 外部用户库", (
   vm.runInContext(read("cep/com.dreamengine.panel/engine/presets.jsx"), ctx);
   const list = () => JSON.parse(ctx.AEV_Presets.libraryJson()).items;
   const items = list();
-  assert.deepEqual(items.map(x => x.path), [home + "/Presets/Text/旧版.ffx", doc.items[1].path]);
-  assert.equal(items[0].source, "Text");
-  assert.equal(items[0].sourceKind, "install");
+  assert.deepEqual(items.map(x => x.path), [
+    "D:/Docs/DreamEngine/presets/共享.ffx",
+    home + "/Presets/Text/旧版.ffx",
+    "D:/Docs/Adobe/After Effects 2021/User Presets/用户.ffx",
+  ]);
+  assert.equal(items[1].source, "Text");
+  assert.deepEqual(items.map(x => x.sourceKind), ["library", "install", "user"]);
   Folder.appPackage = new Folder(other);
-  assert.equal(list()[0].path, doc.items[0].path);
+  assert.deepEqual(list().map(x => x.path), [items[0].path, doc.items[0].path]);
 });
 
 test("文字动画器、变换关键帧和效果都只向选中层应用一次，保留 AE 异常详情", () => {
@@ -393,7 +400,7 @@ test("不能依赖 AE 的几个不稳定 API", () => {
 test("预设目录扫描必须递归（单层 getFiles('*.ffx') 在 AE 上返回 0）", () => {
   const src = read("cep/com.dreamengine.panel/engine/presets.jsx");
   assert.match(src, /entry instanceof Folder/);
-  assert.match(src, /collect\(entry, depth \+ 1, out\)/);
+  assert.match(src, /collect\(entry, depth \+ 1, out, external\)/);
 });
 
 test("依赖检查用 catalog 的 hasEffect，不重新解析整份 JSON", () => {

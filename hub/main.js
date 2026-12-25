@@ -15,7 +15,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const { createPaths } = require("./core/paths");
-const { findAfterFX, bestAfterFX, validAfterFX, refreshRunningPaths, isAERunning } = require("./core/ae");
+const { installationState, resetDetectionCache, validAfterFX, refreshRunningPaths, isAERunning } = require("./core/ae");
 const presets = require("./core/presets");
 const presetSources = require("./core/preset_sources");
 const presetCategories = require("./core/preset_categories");
@@ -119,17 +119,18 @@ function readCatalogMetaSafe() {
   }
 }
 
-function manualAeExe() {
-  return String(uiPrefs.read(paths).aeExe || "").trim();
+function installedAe() {
+  return installationState(uiPrefs.read(paths), readCatalogMetaSafe().aeExe);
 }
 
 function preferredAe() {
-  const manual = manualAeExe();
-  if (validAfterFX(manual)) return manual;
-  const meta = readCatalogMetaSafe();
-  const exe = String(meta.aeExe || "");
-  if (validAfterFX(exe)) return exe;
-  return bestAfterFX();
+  const cached = snapshotStaticCache?.ae.exe;
+  if (cached && validAfterFX(cached)) return cached;
+  return installedAe().exe;
+}
+
+function effectPaths(exe = preferredAe()) {
+  return catalog.forAe(paths, exe);
 }
 
 async function fetchGithubReleases() {
@@ -159,18 +160,9 @@ async function snapshotStaticParts() {
   }
   const running = isAERunning();
   if (running) await refreshRunningPaths();
-  const manualExe = manualAeExe();
-  const selection = { manual: manualExe, catalog: readCatalogMetaSafe().aeExe };
-  const versions = findAfterFX(selection);
   snapshotStaticCache = {
     at: now,
-    ae: {
-      running,
-      installed: versions,
-      exe: bestAfterFX({ ...selection, installed: versions }),
-      manualExe,
-      manualValid: validAfterFX(manualExe),
-    },
+    ae: { running, ...installedAe() },
     ext: install.status(paths),
     previewSize: previewPaths.storageInfo(paths),
     presetSize: presetPaths.storageInfo(paths),
@@ -186,7 +178,7 @@ async function snapshot() {
   const cached = await snapshotStaticParts();
   return {
     ae: cached.ae,
-    catalogMeta: readCatalogMetaSafe(),
+    catalogMeta: catalog.readCatalogMeta(effectPaths(cached.ae.exe)),
     ext: cached.ext,
     paths: {
       presets: presetRoot,
@@ -368,25 +360,32 @@ function createWindow() {
 
 function registerIpc() {
   ipcMain.handle("hub:snapshot", () => snapshot());
+  function updateAe(change) {
+    if (aeBusyReason()) return { ok: false, reason: "busy" };
+    const result = change();
+    if (result.ok) invalidateSnapshotCache();
+    return result;
+  }
   ipcMain.handle("ae:choose", async () => {
+    if (aeBusyReason()) return { ok: false, reason: "busy" };
     const result = await dialog.showOpenDialog(mainWindow, {
       title: "选择 AfterFX.exe",
-      buttonLabel: "使用此程序",
+      buttonLabel: "添加 AE",
       properties: ["openFile"],
       filters: [{ name: "After Effects", extensions: ["exe"] }],
     });
     if (result.canceled || !result.filePaths[0]) {
       return { ok: false, reason: "cancelled" };
     }
-    const saved = uiPrefs.setAeExe(paths, result.filePaths[0]);
-    if (saved && saved.ok) invalidateSnapshotCache();
-    return saved;
+    return updateAe(() => uiPrefs.setAeExe(paths, result.filePaths[0], { addOnly: validAfterFX(uiPrefs.read(paths).aeExe) }));
   });
-  ipcMain.handle("ae:clear", () => {
-    const result = uiPrefs.clearAeExe(paths);
-    invalidateSnapshotCache();
-    return result;
-  });
+  ipcMain.handle("ae:default", (_event, exe) => updateAe(() => uiPrefs.setAeExe(paths, exe)));
+  ipcMain.handle("ae:remove", (_event, exe) => updateAe(() => uiPrefs.removeAePath(paths, exe)));
+  ipcMain.handle("ae:clear", () => updateAe(() => uiPrefs.clearAeExe(paths)));
+  ipcMain.handle("ae:rescan", () => updateAe(() => {
+    resetDetectionCache();
+    return uiPrefs.resetAeDetection(paths);
+  }));
   ipcMain.handle("app:version", () => ({
     version: app.getVersion(),
     releaseVersion: packageInfo.releaseVersion || app.getVersion(),
@@ -422,7 +421,13 @@ function registerIpc() {
   ipcMain.handle("presets:sync", (_event, options) => {
     const opts = options || {};
     const aeExe = validAfterFX(opts.ae) ? opts.ae : preferredAe();
-    if (!aeExe) return { ok: false, reason: "no_ae" };
+    if (!aeExe) {
+      // 清空当前视图，保留每套安装独立的缓存。
+      if (presetSources.readCatalog(paths)?.aeExe) {
+        presetSources.writeCatalog(paths, { version: presetSources.VERSION, aeExe: "", count: 0, items: [] });
+      }
+      return { ok: false, reason: "no_ae" };
+    }
     const result = presetSources.scanAePresets(paths, {
       aeExe,
       force: !!opts.force,
@@ -738,18 +743,23 @@ function registerIpc() {
     const busy = aeBusyReason();
     if (busy) return { ok: false, reason: busy };
     let opts = options || {};
+    if (!opts.ae) opts.ae = preferredAe();
+    if (!validAfterFX(opts.ae)) return { ok: false, reason: "no_ae" };
     opts.previewRoot = previewPaths.currentRoot(paths);
     renderFrameFormat = opts.frameFormat === "webp" ? "webp" : "png";
     let selectedPaths = null;
+    let presetTargets = [];
     if (Array.isArray(opts.presetPaths)) {
-      selectedPaths = selectedPresetPaths(opts.presetPaths);
+      const inputs = presets.renderRows(paths, selectedPresetPaths(opts.presetPaths), !!opts.force);
+      const { rows, skipped, targets } = presets.renderPlanForAe(paths, inputs, opts.ae);
+      presetTargets = targets;
+      if (skipped.length) opts.skips = [...(opts.skips || []), ...skipped];
+      selectedPaths = rows.map((row) => row[0]);
+      if (!selectedPaths.length && skipped.length) return { ok: false, reason: "preset_not_in_ae" };
       if (selectedPaths.length === 0) return { ok: false, reason: "nothing_to_render" };
       try {
         fs.mkdirSync(paths.probe, { recursive: true });
         fs.writeFileSync(paths.presetSelection, selectedPaths.join("\r\n") + "\r\n", "utf8");
-        const folderByPath = new Map(
-          presets.list(paths).items.map((item) => [presets.norm(item.path), item.folder || "preset"]),
-        );
         const folderRows = new Map();
         try {
           const existing = fs.readFileSync(paths.presetFolderMap, "utf8").replace(/^\uFEFF/, "");
@@ -758,12 +768,7 @@ function registerIpc() {
             if (cells.length >= 2 && cells[0]) folderRows.set(presets.norm(cells[0]), cells);
           }
         } catch { /* first render */ }
-        for (const presetPath of selectedPaths) {
-          folderRows.set(presets.norm(presetPath), [
-            presetPath,
-            folderByPath.get(presets.norm(presetPath)) || "preset",
-          ]);
-        }
+        for (const row of rows) folderRows.set(presets.norm(row[0]), row);
         fs.writeFileSync(
           paths.presetFolderMap,
           Array.from(folderRows.values()).map((cells) => cells.join("\t")).join("\r\n") + "\r\n",
@@ -779,14 +784,6 @@ function registerIpc() {
         limit: Math.max(selectedPaths.length, 1),
       };
     }
-    // 手选目录优先。只有未手选时才使用外部预设索引中的有效 AE。
-    if (!opts.ae && (opts.presetList || opts.onlyPreset)) {
-      const externalCatalog = presetSources.readCatalog(paths);
-      const manual = manualAeExe();
-      if (validAfterFX(manual)) opts.ae = manual;
-      else if (externalCatalog && validAfterFX(externalCatalog.aeExe)) opts.ae = externalCatalog.aeExe;
-    }
-    if (!opts.ae) opts.ae = preferredAe();
     const statePath = paths.hubState;
     // 上一轮残留的 done/failed 状态会让 UI 一上来就显示「已完成」，先清掉
     try {
@@ -803,7 +800,7 @@ function registerIpc() {
     const result = job.start(opts);
     if (result.ok) startAeGuard("preset render", opts.aeGuard !== false);
     if (result.ok && selectedPaths) {
-      return { ...result, selectedCount: selectedPaths.length };
+      return { ...result, selectedCount: selectedPaths.length, presetTargets };
     }
     return result;
   });
@@ -834,13 +831,16 @@ function registerIpc() {
     const opts = options || {};
     opts.previewRoot = previewPaths.currentRoot(paths);
     if (!opts.ae) opts.ae = preferredAe();
+    if (!validAfterFX(opts.ae)) return { ok: false, reason: "no_ae" };
     cleanupJobMarkers(paths);
     previewBuildLastKey = "";
 
-    const cat = Array.isArray(opts.matchNames) ? catalog.readCatalog(paths) : null;
+    const selectedPaths = effectPaths(opts.ae);
+    opts.catalogId = selectedPaths.catalogId;
+    const cat = Array.isArray(opts.matchNames) ? catalog.readCatalog(selectedPaths) : null;
     const builtinFallback = Array.isArray(opts.matchNames)
       ? effects
-          .list(paths)
+          .list(selectedPaths)
           .items.filter((item) => item.source === "builtin" && item.renderable)
           .map((item) => ({
             matchName: item.matchName,
@@ -908,15 +908,19 @@ function registerIpc() {
     const busy = aeBusyReason();
     if (busy) return { ok: false, reason: busy };
     cleanupJobMarkers(paths);
+    const ae = options?.ae || preferredAe();
+    if (!validAfterFX(ae)) return { ok: false, reason: "no_ae" };
     const scanned = pluginJob.start({
       catalogOnly: true,
-      ae: (options && options.ae) || preferredAe(),
+      ae,
+      catalogId: catalog.forAe(paths, ae, true).catalogId,
     });
     if (scanned.ok) startAeGuard("catalog scan", !options || options.aeGuard !== false);
     return scanned;
   });
 
-  ipcMain.handle("plugin-effects:catalog", () => catalog.readCatalog(paths));
+  ipcMain.handle("plugin-effects:catalog", () => catalog.readCatalog(effectPaths()));
+  ipcMain.handle("plugin-effects:meta", (_event, exe) => catalog.readCatalogMeta(effectPaths(exe || preferredAe())));
 
   /* 预览渲染的逐条结果账本（第 5 步统计的唯一数据源） */
   ipcMain.handle("preview:results", () => previewResults.read(paths));
@@ -936,7 +940,7 @@ function registerIpc() {
         : [];
     if (!targets.length) return { ok: false, reason: "nothing_to_dump" };
 
-    const meta = catalog.readCatalogMeta(paths) || {};
+    const meta = catalog.readCatalogMeta(effectPaths(opts.ae || preferredAe()));
     dumpContext = {
       ae: String(opts.ae || preferredAe()),
       aeVersion: String(meta.aeVersion || ""),
@@ -1013,12 +1017,12 @@ function registerIpc() {
   });
 
   /* 效果库：内置 + 插件的合并只读视图（数据层在 core/effects.js） */
-  ipcMain.handle("effects:list", () => effects.list(paths));
+  ipcMain.handle("effects:list", () => effects.list(effectPaths()));
   ipcMain.handle("effects:toggleFavorite", (_event, matchName) =>
     effectFavorites.toggle(paths, matchName),
   );
   ipcMain.handle("effects:clearPreview", (_event, matchName) =>
-    effects.clearPreview(paths, matchName),
+    effects.clearPreview(effectPaths(), matchName),
   );
   ipcMain.handle("effect-previews:import", async () => {
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -1031,7 +1035,7 @@ function registerIpc() {
       return { ok: false, reason: "cancelled" };
     }
     try {
-      return await previewPackage.importEffectPreviews(paths, result.filePaths[0]);
+      return await previewPackage.importEffectPreviews(effectPaths(), result.filePaths[0]);
     } catch (error) {
       return { ok: false, reason: "import_failed", detail: String(error.message || error) };
     }
@@ -1050,7 +1054,7 @@ function registerIpc() {
     }
     try {
       const exported = await previewPackage.exportEffectPreviews(
-        paths,
+        effectPaths(),
         result.filePath,
         options || {},
       );
@@ -1276,7 +1280,7 @@ function registerIpc() {
     const wrote = effectOverrides.write(paths, kept.concat(candidate));
     if (!wrote.ok) return wrote;
     /* 旧预览可能还带着旧参数；先清掉，UI 随后启动强制重渲。 */
-    effects.clearPreview(paths, matchName);
+    effects.clearPreview(effectPaths(), matchName);
     return wrote;
   });
 
@@ -1366,7 +1370,7 @@ if (!gotLock) {
           mainWindow.webContents.send("plugin-effects:exit", info);
           // 扫描任务结束后把新目录直接推给 UI，避免 UI 再等一次 IPC 往返
           if (pluginJob && pluginJob.getMode() === "catalog") {
-            mainWindow.webContents.send("plugin-effects:catalog", catalog.readCatalog(paths));
+            mainWindow.webContents.send("plugin-effects:catalog", catalog.readCatalog(effectPaths()));
           }
         }
         if (pluginJob && pluginJob.getMode() !== "catalog") {

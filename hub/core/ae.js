@@ -167,16 +167,44 @@ function validAfterFX(exe) {
   }
 }
 
+// 自定义安装目录可能没有年份。读取文件属性，不启动 AE。
+const yearCache = new Map();
+function fileYear(exe) {
+  if (process.platform !== "win32" || !fs.existsSync(exe)) return 0;
+  if (yearCache.has(exe)) return yearCache.get(exe);
+  try {
+    const major = Number(execFileSync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "(Get-Item -LiteralPath $env:DE_PRESET_EXE).VersionInfo.FileMajorPart",
+    ], { encoding: "utf8", windowsHide: true, timeout: 4000, env: { ...process.env, DE_PRESET_EXE: exe } }));
+    const year = major >= 22 && major < 100 ? 2000 + major : major >= 14 && major <= 18 ? 2003 + major : 0;
+    yearCache.set(exe, year);
+    return year;
+  } catch { /* 仍可读取安装目录的预设 */ }
+  return 0;
+}
+
+/** 从 AfterFX.exe 反推安装目录、Presets 目录、年份 */
+function describeAe(aeExe) {
+  const exe = path.resolve(String(aeExe || ""));
+  const support = path.dirname(exe);
+  const install = /^support files$/i.test(path.basename(support)) ? path.dirname(support) : support;
+  const installName = path.basename(install);
+  const yearMatch = installName.match(/20\d{2}/) || install.match(/(?:After Effects|AE)\s*(20\d{2})\b/i);
+  return {
+    exe,
+    support,
+    install,
+    installName,
+    year: yearMatch ? Number(yearMatch[1] || yearMatch[0]) : fileYear(exe),
+    installPresets: path.join(support, "Presets"),
+  };
+}
+
 function addCandidate(found, exe) {
   if (!validAfterFX(exe)) return;
-  exe = path.normalize(exe);
-  const supportDir = path.dirname(exe);
-  const installDir = path.basename(supportDir).toLowerCase() === "support files"
-    ? path.dirname(supportDir) : supportDir;
-  const name = path.basename(installDir) || "Adobe After Effects";
-  const version = name.match(/20\d{2}/)?.[0] ||
-    installDir.match(/(?:After Effects|AE)\s*(20\d{2})\b/i)?.[1] || "";
-  found.push({ name, exe, version });
+  const ae = describeAe(exe);
+  found.push({ name: ae.installName || "Adobe After Effects", exe: ae.exe, version: String(ae.year || "") });
 }
 
 // 不为找自定义路径递归扫盘。AE 退出后仍保留路径，便于关闭 AE 后开始渲染。
@@ -201,6 +229,12 @@ function refreshRunningPaths() {
     processScan = { at: Date.now(), promise: observeRunningAfterFX() };
   }
   return processScan.promise;
+}
+
+function resetDetectionCache() {
+  yearCache.clear();
+  registryCache.at = 0;
+  processScan = null;
 }
 
 /**
@@ -269,6 +303,24 @@ function bestAfterFX(options = {}) {
   return (manualHit || catalogHit || all[all.length - 1]).exe;
 }
 
+// 同一年份可以有多个独立安装。路径是标识，年份只用于排序和展示。
+function installationState(prefs, catalogExe, options = {}) {
+  const manualExe = prefs.aeExe || "";
+  const saved = new Set(prefs.aePaths.map((p) => p.toLowerCase()));
+  const hidden = new Set(prefs.hiddenAePaths.map((p) => p.toLowerCase()));
+  const installed = findAfterFX({ ...options, manual: prefs.aePaths, catalog: catalogExe })
+    .filter((item) => !hidden.has(item.exe.toLowerCase()))
+    .map((item) => ({ ...item, saved: saved.has(item.exe.toLowerCase()) }));
+  const available = new Set(installed.map((item) => item.exe.toLowerCase()));
+  return {
+    installed,
+    missing: prefs.aePaths.filter((p) => !available.has(p.toLowerCase())),
+    exe: bestAfterFX({ installed, manual: manualExe, catalog: catalogExe }),
+    manualExe,
+    manualValid: !!manualExe && available.has(manualExe.toLowerCase()),
+  };
+}
+
 /**
  * AE 是否正在运行。
  * 渲染要求「用户先关闭 AE」，Hub 靠它决定按钮是提示还是直接开跑。
@@ -287,10 +339,13 @@ function isAERunning() {
 }
 
 module.exports = {
+  describeAe,
   findAfterFX,
   bestAfterFX,
   validAfterFX,
   refreshRunningPaths,
+  resetDetectionCache,
+  installationState,
   isAERunning,
   __internals: { parseInstallPaths, adobeInstallCandidates, parseAppPaths, appPathCandidates, uninstallRoots },
 };

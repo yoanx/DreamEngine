@@ -17,6 +17,8 @@ param(
   [int]$Timeout = 900,
   # 只扫描插件效果目录（写 plugin_effect_catalog.tsv + meta），不渲染
   [switch]$CatalogOnly,
+  [ValidatePattern('^[a-f0-9]{24}$')]
+  [string]$CatalogId,
   # 选择模式：只渲染 -Todo 指向的 next_plugin_batch.tsv（Hub 勾选的效果）
   [string]$Todo = "",
   # 强制重渲：忽略已生成索引与黑名单（配合 -Todo / 全量）
@@ -217,6 +219,10 @@ $forceMarkerPath = Join-Path $Probe "plugin_force.enabled"
 $catalogOnlyMarkerPath = Join-Path $Probe "plugin_catalog_only.enabled"
 $catalogPath = Join-Path $Probe "plugin_effect_catalog.tsv"
 $catalogMetaPath = Join-Path $Probe "plugin_effect_catalog.meta.json"
+if ($CatalogId) {
+  $catalogPath = Join-Path $Probe "plugin_effect_catalog.$CatalogId.tsv"
+  $catalogMetaPath = Join-Path $Probe "plugin_effect_catalog.$CatalogId.meta.json"
+}
 
 # ---------- 逐条结果账本 ----------
 # 由启动本次运行的 Hub 先清空；脚本只追加，绝不截断。列：
@@ -488,7 +494,8 @@ New-Item -ItemType Directory -Force -Path $previewEffectsDir | Out-Null
 # ---------- 只扫描插件效果目录：专用 AE 跑一次，等 RESULT 后写 meta 收尾 ----------
 if ($CatalogOnly) {
   Write-State -Phase "starting" -Round 0 -Message "正在启动专用 After Effects 扫描插件目录…"
-  Write-Utf8NoBom -Path $catalogOnlyMarkerPath -Text "1"
+  $marker = if ($CatalogId) { $CatalogId } else { "1" }
+  Write-Utf8NoBom -Path $catalogOnlyMarkerPath -Text $marker
 
   $before = @()
   if (Test-Path $logPath) {
@@ -566,6 +573,10 @@ if ($CatalogOnly) {
     exit 1
   }
 
+  if ($CatalogId -and -not (Test-Path -LiteralPath $catalogPath)) {
+    Write-State -Phase "failed" -Round 0 -Message "未生成所选 AE 的插件目录，请检查扫描脚本版本"
+    exit 1
+  }
   # 目录行数（不含表头）即本次扫描到的第三方效果数
   $catalogCount = 0
   if (Test-Path -LiteralPath $catalogPath) {
@@ -600,7 +611,7 @@ if ($CatalogOnly) {
   if ($aeMajor -eq 0 -and $aeVersion) {
     # 安装目录名里没有年份时按 AE 版本号反推（18→2021 …，23 起直接用版本号 +2000）
     $majorNumber = [int]([regex]::Match($aeVersion, '^\d+').Value)
-    if ($majorNumber -ge 23) { $aeMajor = $majorNumber + 2000 }
+    if ($majorNumber -ge 22) { $aeMajor = $majorNumber + 2000 }
     elseif ($majorNumber -ge 14) { $aeMajor = $majorNumber + 2003 }
   }
 
@@ -656,7 +667,8 @@ for ($round = 1; $round -le $Rounds; $round++) {
       Remove-Item -LiteralPath $autoPath -Force -ErrorAction SilentlyContinue
     }
   } else {
-    Write-Utf8NoBom -Path $autoPath -Text "1"
+    $autoMarker = if ($CatalogId) { $CatalogId } else { "1" }
+    Write-Utf8NoBom -Path $autoPath -Text $autoMarker
   }
   # Retry prior render_error items once at the start of this job. Re-writing
   # this flag every round would retry the same failing effect forever.

@@ -102,10 +102,15 @@ function Get-PresetAllowedRoots {
     try {
       $support = Split-Path -Parent $AE
       $roots += (Join-Path $support "Presets")
-      $install = Split-Path -Parent $support
-      $m = [regex]::Match((Split-Path -Leaf $install), '\d{4}')
-      if ($m.Success) {
-        $roots += (Join-Path $docs ("Adobe\After Effects " + $m.Value + "\User Presets"))
+      $install = if ((Split-Path -Leaf $support) -eq "Support Files") { Split-Path -Parent $support } else { $support }
+      $year = [regex]::Match((Split-Path -Leaf $install), '20\d{2}').Value
+      if (-not $year) {
+        $major = (Get-Item -LiteralPath $AE).VersionInfo.FileMajorPart
+        if ($major -ge 22 -and $major -lt 100) { $year = 2000 + $major }
+        elseif ($major -ge 14 -and $major -le 18) { $year = 2003 + $major }
+      }
+      if ($year) {
+        $roots += (Join-Path $docs ("Adobe\After Effects " + $year + "\User Presets"))
       }
     } catch {}
   }
@@ -592,6 +597,7 @@ function Build-PluginIndex {
       path = $r[1]
       sheet = $sheet
       folder = $presetFolder
+      previewKey = $(if ($r.Count -ge 14) { $r[13] } else { "" })
       src = $presetPrefix + $base + "_0000." + $frameExt
       frameSrc = $presetPrefix + $base + "_%04d." + $frameExt
       stillSrc = $stillName
@@ -614,6 +620,19 @@ function Build-PluginIndex {
       y = 0
       width = $entryCellSize
       height = $entryCellSize
+    }
+    # 已合并的共享动画没有 PNG 帧。下一次其他版本生成预览时不能把旧记录改回序列。
+    if ($byPath[$r[1]].previewKey -and $frames -gt 1) {
+      $dir = Join-Path $PreviewRoot ("presets\" + $presetFolder)
+      if ((Test-Path -LiteralPath (Join-Path $dir ($base + ".webp"))) -and
+          (Test-Path -LiteralPath (Join-Path $dir ($base + "_still.webp")))) {
+        $entry = $byPath[$r[1]]
+        $entry.format = "webp-animated"
+        $entry.webpSrc = $presetPrefix + $base + ".webp"
+        $entry.src = $presetPrefix + $base + "_still.webp"
+        $entry.stillSrc = $entry.src
+        $entry.Remove("frameSrc")
+      }
     }
   }
   $items = @()

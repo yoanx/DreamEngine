@@ -96,6 +96,7 @@ function logicalValue(folder, name) {
 }
 
 function outputPaths(paths, target) {
+  target = customPreviews.owner(customPreviews.read(paths), target, customPreviews.sharedKey(paths, target));
   const name = path.basename(target, ".ffx");
   const folder = previewNames.presetFolder(name, target);
   const root = path.join(previewPaths.currentRoot(paths), "presets", "custom", folder);

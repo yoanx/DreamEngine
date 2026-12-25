@@ -282,8 +282,15 @@
      * 只扫描目录（Hub 的“扫描插件目录”）：写完目录立刻返回，
      * 不进渲染循环、不碰模板/索引/黑名单。ps1 靠 RESULT 收尾并写 meta。
      */
+    function selectCatalog(marker) {
+        var catalogId = String(readText(marker) || "").replace(/^\uFEFF/, "");
+        if (/^[a-f0-9]{24}$/.test(catalogId)) {
+            CATALOG_OUT = OUT.fsName + "/plugin_effect_catalog." + catalogId + ".tsv";
+        }
+    }
     var catalogOnlyFile = new File(CATALOG_ONLY);
     if (catalogOnlyFile.exists) {
+        selectCatalog(CATALOG_ONLY);
         var catalogOnlyResult = buildCatalog();
         try { catalogOnlyFile.remove(); } catch (eCatalogRemove) {}
         appendLog("RESULT", "", "catalog_only cat=" + catalogOnlyResult.count + " pending=0");
@@ -376,6 +383,7 @@
     var autoFile = new File(AUTO_FILE);
     autoCatalog = autoFile.exists;
     if (autoCatalog) {
+        selectCatalog(AUTO_FILE);
         try { autoFile.remove(); } catch (eAuto) {}
     }
     if (!selectionMode && (autoCatalog || todo.length === 0)) {

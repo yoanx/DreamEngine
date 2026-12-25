@@ -43,7 +43,7 @@
     var PREVIEW_ROOT_FILE = OUT.fsName + "/preset_preview_root.txt";
     var FOLDER_MAP_FILE = OUT.fsName + "/preset_folder_map.tsv";
     var PANEL_BLACKLIST = EXT + "/data/preset_plugin_blacklist.json";
-    var ENTRY_HEADER = "# name\tpath\tsheet\tframes\tanimated\tkeyStart\tkeyEnd\tbackground\tplugins\tduration\tfps\tcellSize\tfolder";
+    var ENTRY_HEADER = "# name\tpath\tsheet\tframes\tanimated\tkeyStart\tkeyEnd\tbackground\tplugins\tduration\tfps\tcellSize\tfolder\tpreviewKey";
 
     function readText(path) {
         var f = new File(path);
@@ -71,7 +71,7 @@
             if (!rows[i]) continue;
             var cells = rows[i].split("\t");
             if (cells.length < 2 || !cells[0] || !cells[1]) continue;
-            map[pathKey(cells[0])] = String(cells[1]);
+            map[pathKey(cells[0])] = { folder: cells[1], previewKey: cells[2] || "", previous: cells[3] || "" };
         }
         return map;
     }
@@ -227,6 +227,7 @@
 
     // ---- 已完成的条目（按 path 去重）----
     var done = {};
+    var slots = {};
     var maxSheet = 999;
     var entryRows = lines(readText(ENTRIES));
     for (var er = 0; er < entryRows.length; er++) {
@@ -236,6 +237,9 @@
         if (ep.length < 3) continue;
         done[ep[1]] = true;
         var es = parseInt(ep[2], 10) || 0;
+        if (es > 0 && ep[12] && /^[a-z0-9_][a-z0-9_.-]*$/i.test(ep[12])) {
+            slots[pathKey(ep[1])] = { sheet: es, folder: ep[12], key: ep[13] || "" };
+        }
         if (es >= maxSheet) maxSheet = es;
     }
 
@@ -277,9 +281,13 @@
     var failCount = 0;
     for (var r = 0; r < todo.length; r++) {
         var presetPath = todo[r];
-        var sheet = ++maxSheet;
+        var plan = folderMap[pathKey(presetPath)] || {};
+        // 只复用本地 TSV 中记录的输出槽；传给 AE 的始终是本版本的文件。
+        var slot = plan.previewKey && plan.previous && slots[pathKey(plan.previous)];
+        if (slot && slot.key && slot.key !== plan.previewKey) slot = null;
+        var sheet = slot ? slot.sheet : ++maxSheet;
         var name = displayName(presetPath);
-        var presetFolder = folderMap[pathKey(presetPath)] || ("preset_" + sheet);
+        var presetFolder = slot ? slot.folder : plan.folder || ("preset_" + sheet);
         appendLog("BEGIN", presetPath, "sheet=" + sheet);
 
         var raw = "";
@@ -291,6 +299,7 @@
                 fps: renderFps,
                 cellSize: previewCellSize,
                 folder: presetFolder,
+                replaceShared: !!slot,
                 // 专用 AE 实例 + 逐条隔离：插件预设照渲，不在面板进程里冒险
                 allowPlugins: true,
                 targetComp: renderTemplateComp,
@@ -322,9 +331,21 @@
                 String(data.duration || 0),
                 String(data.fps || 0),
                 String(previewCellSize),
-                String(data.folder || presetFolder)
+                String(data.folder || presetFolder),
+                String(plan.previewKey || "")
             ].join("\t");
-            appendText(ENTRIES, rowOut + "\r\n");
+            if (slot) {
+                var saved = lines(readText(ENTRIES));
+                var keep = [];
+                for (var si = 0; si < saved.length; si++) {
+                    var cells = saved[si].split("\t");
+                    if (saved[si] && pathKey(cells[1]) !== pathKey(plan.previous)) keep.push(saved[si]);
+                }
+                keep.push(rowOut);
+                writeText(ENTRIES, keep.join("\r\n") + "\r\n");
+            } else {
+                appendText(ENTRIES, rowOut + "\r\n");
+            }
             appendLog("OK", presetPath, "sheet=" + sheet + " frames=" + data.frames);
             okCount++;
         } else {

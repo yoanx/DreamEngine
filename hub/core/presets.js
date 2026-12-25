@@ -16,6 +16,7 @@ const previewNames = require("./preview_names");
 const presetCategories = require("./preset_categories");
 const customPreviews = require("./custom_previews");
 const presetStale = require("./preset_stale");
+const identity = require("./preset_identity");
 
 /** 统一成小写正斜杠路径做比较：Windows 下大小写与分隔符都会变 */
 function norm(p) {
@@ -95,20 +96,15 @@ function loadPreviewIndex(paths) {
   // 面板现场生成的 preset_manifest 最后加载，仍可覆盖 bundled。
   const merged = readIndex(paths.presetPluginManifest);
   for (const [key, item] of readIndex(paths.bundledPresetManifest)) {
-    if (keepFreshTextEntry(merged.get(key), item)) continue;
+    if (merged.get(key)?.previewKey || keepFreshTextEntry(merged.get(key), item)) continue;
     merged.set(key, item);
   }
   for (const [key, item] of readIndex(paths.presetManifest)) {
     /* 旧版面板索引同样可能记着修复前的照片舞台，不能让它盖掉刚重渲好的文字预览。 */
-    if (keepFreshTextEntry(merged.get(key), item)) continue;
+    if (merged.get(key)?.previewKey || keepFreshTextEntry(merged.get(key), item)) continue;
     merged.set(key, item);
   }
   return merged;
-}
-
-/** AE 自带预设跨版本会改安装路径，但同名内容沿用同一预览。 */
-function isDefaultAePresetPath(file) {
-  return /\/adobe after effects \d{4}\/support files\/presets\//i.test(norm(file));
 }
 
 /** 把旧 preset_categories.json 的 assignments 一次性落到真实分类文件夹。 */
@@ -148,11 +144,9 @@ function migrateLegacyCategories(paths) {
 function list(paths) {
   migrateLegacyCategories(paths);
   const index = loadPreviewIndex(paths);
-  const defaultByName = new Map();
-  for (const item of index.values()) {
-    if (!item || !isDefaultAePresetPath(item.path)) continue;
-    defaultByName.set(String(item.name || "").toLowerCase(), item);
-  }
+  const shared = Object.create(null);
+  for (const item of index.values()) identity.add(shared, item);
+  const customDoc = customPreviews.read(paths);
   let rootExists = false;
   try {
     rootExists = fs.statSync(paths.presets).isDirectory();
@@ -168,11 +162,8 @@ function list(paths) {
     seen.add(key);
     const fileName = path.basename(full);
     const name = fileName.replace(/\.ffx$/i, "");
-    const hit =
-      index.get(key) ||
-      (extra && extra.sourceKind === "install"
-        ? defaultByName.get(name.toLowerCase())
-        : undefined);
+    const installed = extra?.sourceKind === "install" ? { ...extra, path: full } : null;
+    const hit = identity.lookup(shared, installed, index.get(key));
     /* 修复前渲的文字预设预览（background 非 text）视同未渲染：
        交给渲染流程重新生成，UI 也显示成待渲染。 */
     const stale = !!hit && presetStale.isStalePreview(hit, full);
@@ -221,7 +212,8 @@ function list(paths) {
       category: "",
       ...extra,
     };
-    const custom = customPreviews.resolve(paths, full);
+    if (installed) item.previewKey = identity.key(installed);
+    const custom = customPreviews.resolve(paths, full, customDoc, item.previewKey || "");
     if (custom) {
       Object.assign(item, custom);
       /* 用户上传的自定义预览代表本人意愿，不再当作过期自动预览。 */
@@ -261,6 +253,7 @@ function list(paths) {
       if (!stat.isFile()) continue;
       addItem(item.path, stat, {
         external: true,
+        ...(item.previewKey ? { previewKey: item.previewKey } : {}),
         source: item.source || "",
         sourceKind: item.sourceKind || "install",
         /* 旧版 preset_catalog.json 没有 folderPath，用 relative 反推 */
@@ -367,6 +360,60 @@ function resolveSelection(paths, list) {
     output.push(full);
   }
   return output;
+}
+
+// 只复用离线渲染器自己的槽位。随包预览、用户上传的图片都不能被重渲覆盖。
+function renderRows(paths, selected, force) {
+  const current = new Map(list(paths).items.map((item) => [norm(item.path), item]));
+  const previous = new Map();
+  for (const row of readIndex(paths.presetPluginManifest).values()) {
+    const id = identity.key(row);
+    if (id && !row.bundled) previous.set(id, row);
+  }
+  const rows = [];
+  const seen = new Set();
+  for (const file of selected) {
+    const item = current.get(norm(file));
+    if (!item) continue;
+    const id = item.previewKey || "";
+    if (id && (seen.has(id) || (!force && item.rendered))) continue;
+    if (id) seen.add(id);
+    const old = previous.get(id);
+    rows.push([file, item.folder || "preset", id, old?.path || ""]);
+  }
+  return rows;
+}
+
+// 独立选择渲染 AE 时只替换渲染输入，不能切换资源库或用相同文件名猜测目标。
+function renderPlanForAe(paths, rows, aeExe) {
+  const active = presetSources.readCatalog(paths);
+  const plan = { rows, skipped: [], targets: [] };
+  if (!active?.aeExe || norm(active.aeExe) === norm(aeExe)) return plan;
+  const external = new Set(active.items.map((item) => norm(item.path)));
+  if (!rows.some(([file]) => external.has(norm(file)))) return plan;
+  const target = presetSources.scanAePresets(paths, { aeExe, activate: false });
+  const byId = new Map();
+  const users = new Set();
+  for (const item of target.items) {
+    if (item.sourceKind === "user") users.add(norm(item.path));
+    else if (!item.previewKey || !byId.has(identity.key(item))) byId.set(identity.key(item), item.path);
+  }
+  plan.rows = [];
+  for (const row of rows) {
+    const [file, folder, id, previous] = row;
+    if (!external.has(norm(file)) || users.has(norm(file))) {
+      plan.rows.push(row);
+      continue;
+    }
+    const match = id && byId.get(id);
+    if (!match || !fs.existsSync(match)) {
+      plan.skipped.push({ key: file, name: path.basename(file, ".ffx"), reason: "unknown" });
+      continue;
+    }
+    plan.rows.push([match, folder, id, previous]);
+    plan.targets.push([file, match]);
+  }
+  return plan;
 }
 
 /** 重名时按 base_1、base_2 递增 */
@@ -604,16 +651,25 @@ function remapPreviewReferences(paths, from, to, name) {
 }
 
 function dataFilePath(paths, relative) {
+  if (!relative) return "";
+  const value = String(relative).replace(/\\/g, "/");
+  if (value.startsWith("previews/")) {
+    const file = previewPaths.resolveFile(paths, value);
+    const root = path.join(previewPaths.currentRoot(paths), "presets");
+    return file && previewPaths.isInside(root, file) ? file : "";
+  }
   const root = path.resolve(paths.dataDir);
-  const full = path.resolve(root, String(relative || "").replace(/\//g, path.sep));
+  const full = path.resolve(root, value);
   if (full === root || !full.startsWith(root + path.sep)) return "";
   return full;
 }
 
 function collectPreviewFiles(paths, item, output) {
   if (!item || typeof item !== "object") return;
-  const src = dataFilePath(paths, item.src);
-  if (src) output.add(src);
+  for (const field of ["src", "webpSrc", "stillSrc"]) {
+    const file = dataFilePath(paths, item[field]);
+    if (file) output.add(file);
+  }
   const pattern = dataFilePath(paths, item.frameSrc);
   if (!pattern) return;
   if (!pattern.includes("%04d")) {
@@ -637,7 +693,7 @@ function collectPreviewFiles(paths, item, output) {
   }
 }
 
-function removeIndexEntry(file, targetKey) {
+function removeIndexEntry(file, targetKey, sharedKey) {
   let doc;
   try {
     doc = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
@@ -646,7 +702,8 @@ function removeIndexEntry(file, targetKey) {
   }
   const removed = [];
   doc.items = (doc.items || []).filter((item) => {
-    if (!item || norm(item.path) !== targetKey) return true;
+    if (!item || item.bundled) return true;
+    if (norm(item.path) !== targetKey && !(sharedKey && item.previewKey && identity.key(item) === sharedKey)) return true;
     removed.push(item);
     return false;
   });
@@ -691,14 +748,15 @@ function removeBlacklistJson(file, targetKey) {
 function clearPreview(target, paths) {
   const full = path.resolve(String(target || ""));
   if (!/\.ffx$/i.test(full)) return { ok: false, reason: "not_ffx" };
-  const external = presetSources.isExternalPreset(paths, full);
+  const key = norm(full);
+  const external = presetSources.readCatalog(paths)?.items.find((item) => norm(item?.path) === key);
   if (!isInsideLibrary(paths, full) && !external) {
     return { ok: false, reason: "outside_library" };
   }
-  const key = norm(full);
+  const sharedKey = identity.key(external);
   const removedItems = [
-    ...removeIndexEntry(paths.presetManifest, key),
-    ...removeIndexEntry(paths.presetPluginManifest, key),
+    ...removeIndexEntry(paths.presetManifest, key, sharedKey),
+    ...removeIndexEntry(paths.presetPluginManifest, key, sharedKey),
   ];
   const files = new Set();
   for (const item of removedItems) collectPreviewFiles(paths, item, files);
@@ -711,7 +769,8 @@ function clearPreview(target, paths) {
       /* 索引可能共享已清理的帧，忽略缺失文件 */
     }
   }
-  removeRows(paths.entries, key, 1);
+  const owners = new Set([key, ...removedItems.map((item) => norm(item.path))]);
+  for (const owner of owners) removeRows(paths.entries, owner, 1);
   removeRows(path.join(paths.probe, "preset_plugin_blacklist.tsv"), key, 0);
   removeBlacklistJson(path.join(paths.dataDir, "preset_plugin_blacklist.json"), key);
   /* 上传过自定义预览的预设：只清索引/帧文件不够，自定义预览会把条目重新标成已生成 */
@@ -735,5 +794,7 @@ module.exports = {
   normalizeCategoryPath,
   isInsideLibrary,
   resolveSelection,
+  renderRows,
+  renderPlanForAe,
   norm,
 };

@@ -1,6 +1,8 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const previewPaths = require("./preview_paths");
+const identity = require("./preset_identity");
+const sources = require("./preset_sources");
 
 const VERSION = 1;
 
@@ -38,9 +40,22 @@ function fileValue(paths, value) {
   return file && fs.existsSync(file) ? file : "";
 }
 
-function resolve(paths, target) {
-  const doc = readDoc(paths);
-  const row = doc.items[keyFor(target)];
+// 保留原来的绝对路径记录，跨版本替换或移除时也定位到同一条记录。
+function sharedKey(paths, target) {
+  const full = keyFor(target);
+  if (previewPaths.isInside(paths.presets, full)) return "";
+  const current = sources.readCatalog(paths)?.items.find((item) => item?.path && keyFor(item.path) === full);
+  return identity.key(current || { path: target });
+}
+
+function owner(doc, target, id) {
+  if (!id || doc.items[keyFor(target)]) return target;
+  const row = Object.values(doc.items).find((item) => identity.key(item) === id);
+  return row?.path || target;
+}
+
+function resolve(paths, target, doc = readDoc(paths), id = sharedKey(paths, target)) {
+  const row = doc.items[keyFor(owner(doc, target, id))];
   if (!row) return null;
   const webpSrc = row.webpSrc ? fileValue(paths, row.webpSrc) : "";
   const stillSrc = row.stillSrc ? fileValue(paths, row.stillSrc) : "";
@@ -74,11 +89,13 @@ function set(paths, target, preview) {
     return { ok: false, reason: "missing_preview" };
   }
   const doc = readDoc(paths);
-  const key = keyFor(value);
+  const previewKey = sharedKey(paths, value);
+  const key = keyFor(owner(doc, value, previewKey));
   const previous = doc.items[key] || {};
   const now = new Date().toISOString();
   doc.items[key] = {
-    path: value,
+    path: previous.path || value,
+    ...(previewKey ? { previewKey } : {}),
     format: String(preview.format || "webp"),
     webpSrc: String(preview.webpSrc || ""),
     stillSrc: String(preview.stillSrc || ""),
@@ -111,7 +128,7 @@ function removeFile(paths, value) {
 
 function remove(paths, target) {
   const doc = readDoc(paths);
-  const key = keyFor(target);
+  const key = keyFor(owner(doc, target, sharedKey(paths, target)));
   const row = doc.items[key];
   if (!row) return { ok: true, removed: false };
   removeFile(paths, row.webpSrc);
@@ -154,6 +171,8 @@ module.exports = {
   VERSION,
   keyFor,
   read: readDoc,
+  owner,
+  sharedKey,
   resolve,
   set,
   remove,

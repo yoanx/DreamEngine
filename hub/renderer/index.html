@@ -524,15 +524,20 @@
           <div class="kv"><span>效果分类</span><code id="setEffectSync">—</code></div>
         </div>
 
-        <div class="panel">
-          <div class="panel-title">After Effects</div>
-          <div class="kv"><span>可执行文件</span><code id="setAeExe">自动检测</code></div>
-          <div class="kv"><span>脚本写入/网络权限</span><code id="setAeScriptPermission">未检测</code></div>
-          <div class="panel-row actions">
-            <button class="btn ghost" id="btnChooseAeExe"
-                    title="选择自定义安装目录中的 Support Files\AfterFX.exe">选择 AfterFX.exe</button>
+        <div class="panel ae-manager" id="aeManager">
+          <div class="ae-manager-head">
+            <div class="panel-title">After Effects</div>
+            <div class="ae-actions">
+              <button class="btn" id="btnChooseAeExe" title="选择自定义安装目录中的 Support Files\AfterFX.exe">添加 AE</button>
+              <button class="btn ghost" id="btnRescanAe" title="重新查找安装目录，恢复可自动检测的已移除项目">重新检测</button>
+            </div>
+          </div>
+          <div class="ae-installations" id="aeInstallations" role="list" aria-label="After Effects"></div>
+          <div class="ae-manager-footer">
+            <span id="setAeExe" role="status">自动检测</span>
             <button class="btn ghost" id="btnClearAeExe">恢复自动检测</button>
           </div>
+          <div class="kv"><span>脚本写入/网络权限</span><code id="setAeScriptPermission">未检测</code></div>
         </div>
 
         <div class="panel">
@@ -632,7 +637,7 @@
 
         <h3>Hub 设置</h3>
         <ul>
-          <li><b>After Effects</b>：Hub 会自动检测 AE；装在自定义目录时，点「选择 AfterFX.exe」手动指定。</li>
+          <li>用「添加 AE」逐个选择 AfterFX.exe。设为默认后，预设库和效果分类跟随该安装。移除路径不会卸载 AE。</li>
           <li><b>同步 AE 预设 / 同步 AE 分类</b>：建立 AE 安装预设和插件效果的索引。</li>
           <li><b>重装 AE 面板</b>：面板文件缺失或损坏时，用当前 Hub 自带的面板程序和工具覆盖重装；预设、预览和索引等用户数据会保留。</li>
           <li><b>预览产物</b>：默认位于扩展数据目录，可在「设置 → 预览产物」切换统一根目录，效果和预设共用。</li>

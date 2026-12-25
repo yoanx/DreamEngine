@@ -385,11 +385,12 @@ test("效果与预设调度都把版本化模板传给离线渲染器", () => {
   assert.match(presetScheduler, /preset_render_template_path\.txt/);
 });
 
-test("效果渲染前会为所选 AE 自动补齐同版本效果目录", () => {
+test("效果渲染前按所选 AE 的安装路径校验并补齐效果目录", () => {
   const flow = read("hub/renderer/flow.js");
   assert.match(flow, /async function ensureEffectCatalogForSelectedAe/);
   assert.match(flow, /window\.hub\.scanPluginEffects\(/);
-  assert.match(flow, /catalogMeta[\s\S]{0,240}aeMajor/);
+  assert.match(flow, /pathKey\(meta\.aeExe\) === pathKey\(exe\)/);
+  assert.match(flow, /matches\(await window\.hub\.pluginEffectsMeta\(exe\)\)/);
   assert.match(flow, /await ensureEffectCatalogForSelectedAe\(\)/);
 });
 

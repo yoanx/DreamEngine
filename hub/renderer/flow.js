@@ -342,6 +342,7 @@
         status: planStatusFor(kind, item),
         /* 预览过期（修复前渲成视觉舞台的文字预设）：必须重渲，不能按已生成跳过 */
         stale: !!item.stale,
+        previewKey: item.previewKey,
         reason: String(item.reason || ""),
         manualTuning: false,
         presetPath: kind === "preset" ? String(item.path || "") : "",
@@ -574,6 +575,7 @@
         status: planStatusFor(kind, item),
         /* 预览过期（修复前渲成视觉舞台的文字预设）：必须重渲，不能按已生成跳过 */
         stale: !!item.stale,
+        previewKey: item.previewKey,
         reason: String(item.reason || ""),
         manualTuning: false,
         presetPath: kind === "preset" ? String(item.path || "") : "",
@@ -596,10 +598,12 @@
       state && state.snapshot && state.snapshot.ae && Array.isArray(state.snapshot.ae.installed)
         ? state.snapshot.ae.installed
         : [];
-    return installed.map((entry) => ({
-      value: String(entry.exe || ""),
-      label: entry.version ? `${entry.name} (${entry.version})` : entry.name || entry.exe,
-    }));
+    return installed.map((entry) => {
+      const value = String(entry.exe || "");
+      const title = entry.version ? "After Effects " + entry.version : entry.name || "After Effects";
+      const sameYear = !entry.version || installed.some((other) => other !== entry && other.version === entry.version);
+      return { value, label: sameYear ? title + " · " + value : title };
+    });
   }
 
   /** 默认使用主进程校验过的路径，已手选的安装优先于历史扫描记录。 */
@@ -624,17 +628,19 @@
   async function ensureEffectCatalogForSelectedAe() {
     if (flow.kind !== "effect") return true;
     const config = readConfirmConfig();
-    const year = aeYearForExe(config.ae);
-    if (!year) return true;
-    const meta = state && state.snapshot ? state.snapshot.catalogMeta : null;
-    const catalogYear = Number(meta && meta.aeMajor) || 0;
-    if (catalogYear === year) return true;
-
-    setText("flowRunPhase", "准备效果目录…");
-    setText("flowRunHint", `正在用 After Effects ${year} 重新扫描效果目录…`);
+    const exe = config.ae || defaultAeExe();
+    if (!exe) {
+      setText("flowRunHint", "没有找到 After Effects");
+      return false;
+    }
+    const label = aeYearForExe(exe) || aeLabel(exe);
+    const matches = (meta) => meta?.ok && pathKey(meta.aeExe) === pathKey(exe);
     try {
+      if (matches(await window.hub.pluginEffectsMeta(exe))) return true;
+      setText("flowRunPhase", "准备效果目录…");
+      setText("flowRunHint", `正在用 After Effects ${label} 重新扫描效果目录…`);
       const started = await window.hub.scanPluginEffects({
-        ae: config.ae,
+        ae: exe,
         aeGuard: aeGuardEnabled(),
       });
       if (!started || started.ok === false) {
@@ -659,9 +665,8 @@
       }
       if (typeof refreshAeState === "function") await refreshAeState();
       if (typeof loadEffects === "function") await loadEffects();
-      const refreshed = state && state.snapshot ? state.snapshot.catalogMeta : null;
-      if (Number(refreshed && refreshed.aeMajor) !== year) {
-        setText("flowRunHint", `After Effects ${year} 的效果目录仍未生效，请重试`);
+      if (!matches(await window.hub.pluginEffectsMeta(exe))) {
+        setText("flowRunHint", `After Effects ${label} 的效果目录仍未生效，请重试`);
         return false;
       }
       return true;
@@ -751,7 +756,7 @@
     const config = flow.plan.config;
     if (!config.ae || !aeOptions().some((item) => item.value === config.ae)) config.ae = defaultAeExe();
     const aeNode = el("flowAeVersion");
-    if (aeNode) fillSelect(aeNode, aeOptions().concat([{ value: "", label: "默认（跟随插件目录版本）" }]), config.ae);
+    if (aeNode) fillSelect(aeNode, aeOptions().concat([{ value: "", label: "默认（跟随 Hub 设置）" }]), config.ae);
     fillBackgroundSelect();
     const bg = el("flowBackground");
     if (bg && config.background) bg.value = config.background;
@@ -982,7 +987,7 @@
         continue;
       }
       if (status === "rendered" && !force &&
-          (flow.kind !== "preset" || (Number(item.fps) === presetFps && (Number(item.cellSize) || 720) === presetResolution && formatMatches))) {
+          (flow.kind !== "preset" || item.previewKey || (Number(item.fps) === presetFps && (Number(item.cellSize) || 720) === presetResolution && formatMatches))) {
         skips.push({ key: item.key, name: item.name, reason: "already_rendered" });
         continue;
       }
@@ -1062,6 +1067,10 @@
       setText("flowRunHint", "启动失败：" + explainStartError(result));
       return;
     }
+    if (flow.kind === "preset") {
+      const targets = new Map((result.presetTargets || []).map(([from, to]) => [normResultKey(from), to]));
+      for (const item of flow.plan.items) item.renderedPath = targets.get(normResultKey(item.key));
+    }
     startRunPolling();
   }
 
@@ -1077,6 +1086,7 @@
       no_catalog: "插件目录还没扫描",
       write_failed: "写入批次文件失败",
       no_ae: "没有找到 After Effects",
+      preset_not_in_ae: "所选渲染版本中没有对应预设，请切换 AE 版本",
     };
     return map[reason] || String(reason || "未知错误") + (result && result.detail ? "：" + result.detail : "");
   }
@@ -1358,7 +1368,7 @@
     const failures = renderRows().filter((row) => row.status === "fail");
     if (!failures.length) return;
     const keys = new Set(failures.map((row) => normResultKey(row.key)));
-    const items = flow.plan.items.filter((item) => keys.has(normResultKey(item.key)));
+    const items = flow.plan.items.filter((item) => keys.has(normResultKey(item.renderedPath || item.key)));
     if (!items.length) return;
     // 失败项通常已经进了黑名单或被标记过，重试一律按「强制重渲」处理
     flow.plan.items = items.map((item) => Object.assign({}, item, { status: "pending" }));
@@ -1398,7 +1408,7 @@
 
   async function paintAcquire() {
     const targets = tuningTargets();
-    setText("flowAcquireAe", "AE 版本：" + (aeLabel(flow.plan.config.ae) || "默认（跟随插件目录版本）"));
+    setText("flowAcquireAe", "AE 版本：" + (aeLabel(flow.plan.config.ae) || "默认（跟随 Hub 设置）"));
     await refreshParamIndex();
     const todo = [];
     const cached = [];
@@ -2076,6 +2086,7 @@
         status: planStatusFor(flow.kind, item),
         /* 预览过期：单条/批量入口也要带上，渲染时才会自动重渲 */
         stale: !!item.stale,
+        previewKey: item.previewKey,
         reason: String(item.reason || ""),
         manualTuning: !!(item.manualTuning || data.manualTuning),
         presetPath: String(item.presetPath || (flow.kind === "preset" ? key : "")),
@@ -2368,7 +2379,11 @@
 
   window.PreviewFlow = {
     show: onShow,
-    setDefaultAe(exe) {
+    setDefaultAe(exe, previous) {
+      // 显式选择的渲染版本保持独立，除非对应安装已从列表移除。
+      const selected = flow.plan.config.ae;
+      if (selected && pathKey(selected) !== pathKey(previous) &&
+          aeOptions().some((entry) => pathKey(entry.value) === pathKey(selected))) return;
       flow.plan.config.ae = exe;
       saveConfig();
     },

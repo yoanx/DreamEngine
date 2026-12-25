@@ -43,8 +43,8 @@ var AEV_Presets = (function () {
     }
 
     /** 递归收集 .ffx（单层扫描拿不到，必须递归——T0.6 实测） */
-    function collect(folder, depth, out) {
-        if (out.length >= MAX_FILES || depth > MAX_DEPTH) return;
+    function collect(folder, depth, out, external) {
+        if (depth > (external ? 8 : MAX_DEPTH)) return;
         var entries = [];
         try {
             entries = folder.getFiles();
@@ -52,10 +52,10 @@ var AEV_Presets = (function () {
             return;
         }
         for (var i = 0; i < entries.length; i++) {
-            if (out.length >= MAX_FILES) return;
+            if (!external && out.length >= MAX_FILES) return;
             var entry = entries[i];
             if (entry instanceof Folder) {
-                collect(entry, depth + 1, out);
+                collect(entry, depth + 1, out, external);
                 continue;
             }
             if (!isPresetFile(entry.name)) continue;
@@ -1020,8 +1020,15 @@ var AEV_Presets = (function () {
     }
 
     /** 读取 Hub 生成的 AE 外部预设索引；文件不存在或损坏时按空索引处理。 */
-    function readExternalCatalog() {
-        var file = new File(Folder.myDocuments.fsName + "/DreamEngineProbe/preset_catalog.json");
+    function readExternalCatalog(home) {
+        var relative = "preset_catalog.json";
+        if (home) {
+            var key = pathKey(home);
+            var hash = 5381;
+            for (var i = 0; i < key.length; i++) hash = (hash * 33 + key.charCodeAt(i)) >>> 0;
+            relative = "preset_catalogs/" + hash.toString(16) + ".json";
+        }
+        var file = new File(Folder.myDocuments.fsName + "/DreamEngineProbe/" + relative);
         if (!file.exists) return null;
         var text = "";
         try {
@@ -1030,29 +1037,53 @@ var AEV_Presets = (function () {
             text = String(file.read() || "").replace(/^\uFEFF/, "");
             file.close();
             var doc = parseJson(text);
-            if (doc && doc.items instanceof Array) return doc;
+            if (!doc || !(doc.items instanceof Array)) return null;
+            if (!home) return doc;
+            var age = new Date().getTime() - Number(doc.scannedMs);
+            if (doc.version === 1 && age >= 0 && age < 600000 &&
+                pathKey(doc.aeExe) === pathKey(home + "/AfterFX.exe")) return doc;
         } catch (e) {}
         return null;
     }
 
-    function presetJson(filePath, name, category, source, sourceKind, external, folderPath) {
+    function presetJson(filePath, name, category, source, sourceKind, external, folderPath, previewKey) {
         return '{"path":' + jsonText(filePath) +
             ',"name":' + jsonText(name) +
             ',"category":' + jsonText(category) +
             ',"source":' + jsonText(source) +
             ',"sourceKind":' + jsonText(sourceKind) +
+            (previewKey ? ',"previewKey":' + jsonText(previewKey) : "") +
             ',"folderPath":' + jsonText(folderPath || "") +
             ',"external":' + (external ? "true" : "false") + "}";
     }
 
-    // Hub 的索引在不同 AE 版本之间共享。内置 .ffx 必须来自当前宿主，
-    // 不按译名跨版本猜测文件（同一预设在不同版本中可能改过名）。
-    function hostInstallRoot(catalog) {
-        if (!catalog || !catalog.aeExe || !Folder.appPackage) return null;
-        var home = Folder.appPackage.fsName;
-        if (pathKey(new File(catalog.aeExe).parent.fsName) === pathKey(home)) return null;
-        var root = new Folder(home + "/Presets");
-        return root.exists ? root : null;
+    // 自定义安装可不带年份。18.x 是 2021，之后 Adobe 跳到了 22.x。
+    function hostYear(home) {
+        var major = typeof app !== "undefined" ? parseInt(app.version, 10) : 0;
+        if (major >= 22 && major < 100) return 2000 + major;
+        if (major >= 14 && major <= 18) return 2003 + major;
+        var year = pathKey(home).replace(/\/support files$/, "").match(/[^/]*(20\d{2})[^/]*$/);
+        return year ? Number(year[1]) : 0;
+    }
+
+    function identicalFiles(first, second) {
+        var a = new File(first);
+        var b = new File(second);
+        if (!a.exists || !b.exists || !a.length || a.length !== b.length) return false;
+        try {
+            a.encoding = b.encoding = "BINARY";
+            if (!a.open("r") || !b.open("r")) return false;
+            for (var left = a.length; left > 0; left -= 65536) {
+                var block = a.read(Math.min(left, 65536));
+                if (!block || block !== b.read(Math.min(left, 65536))) return false;
+            }
+            return true;
+        } catch (e) {
+            return false;
+        } finally {
+            a.close();
+            b.close();
+        }
     }
 
     /** 列出库内的预设：用户库 + Hub 索引的 AE 外部预设，路径去重。 */
@@ -1072,7 +1103,7 @@ var AEV_Presets = (function () {
         }
         folders.sort();
 
-        function add(pathText, name, category, source, sourceKind, external, folderPath) {
+        function add(pathText, name, category, source, sourceKind, external, folderPath, previewKey) {
             var key = pathKey(pathText);
             if (!key || seen[key]) return;
             var file = new File(pathText);
@@ -1080,7 +1111,7 @@ var AEV_Presets = (function () {
             seen[key] = true;
             if (external) externalCount++;
             items.push(presetJson(file.fsName, displayName(name || file.name),
-                category || "", source || "", sourceKind || "library", external, folderPath || ""));
+                category || "", source || "", sourceKind || "library", external, folderPath || "", previewKey));
         }
 
         for (var i = 0; i < found.length; i++) {
@@ -1089,23 +1120,59 @@ var AEV_Presets = (function () {
                 relativeFolder(dir, item.folder));
         }
 
-        var catalog = readExternalCatalog();
-        if (catalog) {
-            var hostRoot = hostInstallRoot(catalog);
-            if (hostRoot) {
-                var builtins = [];
-                collect(hostRoot, 0, builtins);
-                for (var bi = 0; bi < builtins.length; bi++) {
-                    var builtin = builtins[bi];
-                    var rel = relativeFolder(hostRoot, builtin.folder);
-                    var source = rel.split("/")[0] || "AE 内置";
-                    add(builtin.path, builtin.name, source, source, "install", true, rel);
-                }
+        function scanExternal(root, kind) {
+            if (!root.exists) return;
+            var files = [];
+            collect(root, 0, files, true);
+            var relativeFiles = {};
+            var k;
+            if (kind === "install") {
+                for (k = 0; k < files.length; k++) relativeFiles[pathKey(files[k].path)] = files[k].path;
             }
+            for (k = 0; k < files.length; k++) {
+                var entry = files[k];
+                var rel = relativeFolder(root, entry.folder);
+                var source = kind === "user" ? "用户预设" : (rel.split("/")[0] || "AE 内置");
+                var copyKey = "";
+                if (kind === "install") {
+                    var parts = relativeFolder(root, entry.path).split("/");
+                    for (var start = parts.length - 2; start > 0; start--) {
+                        var suffix = parts.slice(start).join("/");
+                        var original = relativeFiles[pathKey(root.fsName + "/" + suffix)];
+                        if (original && identicalFiles(entry.path, original)) {
+                            copyKey = suffix;
+                            break;
+                        }
+                    }
+                }
+                add(entry.path, entry.name, source, source, kind, true, rel, copyKey);
+            }
+        }
+
+        var home = Folder.appPackage && Folder.appPackage.fsName;
+        var catalog = readExternalCatalog(home);
+        if (home) {
+            var hostRoot = new Folder(home + "/Presets");
+            var prefix = pathKey(hostRoot.fsName) + "/";
+            if (catalog && hostRoot.exists) {
+                for (var bi = 0; bi < catalog.items.length; bi++) {
+                    var builtin = catalog.items[bi];
+                    if (!builtin || builtin.sourceKind !== "install" || pathKey(builtin.path).indexOf(prefix) !== 0) continue;
+                    add(builtin.path, builtin.name, builtin.source, builtin.source, "install", true,
+                        builtin.folderPath, builtin.previewKey);
+                }
+            } else {
+                scanExternal(hostRoot, "install");
+            }
+            // 用户可能刚在 AE 中保存了预设，直接读取本版本的 User Presets。
+            var year = hostYear(home);
+            if (year) scanExternal(new Folder(Folder.myDocuments.fsName + "/Adobe/After Effects " +
+                year + "/User Presets"), "user");
+        } else if (catalog) {
+            // 旧宿主无法提供安装路径时兼容早期 Hub 快照。
             for (var j = 0; j < catalog.items.length; j++) {
                 var external = catalog.items[j];
                 if (!external || !external.path) continue;
-                if (hostRoot && external.sourceKind === "install") continue;
                 // 用户预设的文件夹层级：新索引直接给 folderPath，旧索引按 relative 反推
                 var folderPath = "";
                 if (external.folderPath !== undefined && external.folderPath !== null) {

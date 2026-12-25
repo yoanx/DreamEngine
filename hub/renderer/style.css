@@ -1288,6 +1288,50 @@ body.sidebar-resizing {
 
 .panel-title { font-size: 12px; color: var(--muted); margin-bottom: 10px; }
 
+.ae-manager-head, .ae-manager-footer, .ae-actions, .ae-install-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ae-manager-head, .ae-manager-footer { justify-content: space-between; }
+.ae-manager-head, .ae-manager-footer, .ae-install-heading { flex-wrap: wrap; }
+#viewSettings .ae-manager-head .panel-title { margin: 0; }
+.ae-manager .btn { height: 27px; padding: 0 10px; font-size: 12px; }
+.ae-installations {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.ae-install, .ae-empty { padding: 10px 12px; }
+.ae-install {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.ae-install .ae-actions { grid-column: 2; grid-row: 1; gap: 2px; }
+.ae-manager .kv > span { flex-basis: auto; }
+.ae-install + .ae-install { border-top: 1px solid var(--border); }
+.ae-install.active { background: var(--accent-soft); }
+.ae-install-heading { font-size: 13px; font-weight: 500; overflow-wrap: anywhere; }
+.ae-install-path {
+  grid-column: 1 / -1;
+  display: block;
+  font: inherit;
+  user-select: text;
+  overflow-wrap: anywhere;
+}
+.ae-install-path, .ae-empty, .ae-manager-footer, .ae-source { font-size: 12px; color: var(--muted); }
+.ae-manager-footer { margin: 8px 0 4px; }
+.ae-badge { background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 1px 6px; font-size: 11px; }
+.ae-install.missing .ae-badge, .ae-manager .ae-remove:hover:not(:disabled) { color: var(--danger); }
+.ae-manager .ae-remove { color: var(--muted); border-color: transparent; }
+@media (max-width: 760px) {
+  .ae-install { grid-template-columns: minmax(0, 1fr); }
+  .ae-install .ae-actions { grid-column: 1; grid-row: 3; justify-self: end; }
+}
+
 /* ---------- 插件目录 ---------- */
 
 .plugin-catalog-row {

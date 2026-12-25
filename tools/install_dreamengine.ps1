@@ -101,6 +101,10 @@ if (-not $WhatIf -and $PanelLang) {
     try {
       $existing = Get-Content -LiteralPath $uiPrefsPath -Raw -Encoding UTF8 | ConvertFrom-Json
       if ($existing.aeExe) { $prefs.aeExe = [string]$existing.aeExe }
+      if ($existing.aePaths) { $prefs.aePaths = @($existing.aePaths) }
+      if ($existing.hiddenAePaths) { $prefs.hiddenAePaths = @($existing.hiddenAePaths) }
+      if ($existing.panelNav) { $prefs.panelNav = [string]$existing.panelNav }
+      if ($existing.cardStyle) { $prefs.cardStyle = [string]$existing.cardStyle }
       if ($existing.theme -in @("dark", "light")) { $prefs.theme = [string]$existing.theme }
     } catch {}
   }

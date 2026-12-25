@@ -11,45 +11,45 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { describeAe } = require("./ae");
 
 const VERSION = 1;
 const CATALOG_TTL_MS = 10 * 60 * 1000;
 
-function readCatalog(paths) {
+// 与 presets.jsx 一致。短文件名仅用于定位缓存，读取时仍核对完整安装路径。
+function catalogFile(paths, aeExe) {
+  if (!aeExe) return paths.presetCatalog;
+  const home = normalize(path.dirname(path.resolve(aeExe))).toLowerCase();
+  let hash = 5381;
+  for (let i = 0; i < home.length; i++) hash = (hash * 33 + home.charCodeAt(i)) >>> 0;
+  return path.join(paths.probe, "preset_catalogs", hash.toString(16) + ".json");
+}
+
+function readCatalog(paths, aeExe) {
   try {
-    const doc = JSON.parse(fs.readFileSync(paths.presetCatalog, "utf8").replace(/^\uFEFF/, ""));
+    const doc = JSON.parse(fs.readFileSync(catalogFile(paths, aeExe), "utf8").replace(/^\uFEFF/, ""));
     if (!doc || doc.version !== VERSION || !Array.isArray(doc.items)) return null;
+    if (aeExe && normalize(doc.aeExe).toLowerCase() !== normalize(path.resolve(aeExe)).toLowerCase()) return null;
     return doc;
   } catch {
     return null;
   }
 }
 
-function writeCatalog(paths, doc) {
+function writeCatalog(paths, doc, activate = true) {
   fs.mkdirSync(paths.probe, { recursive: true });
   const text = JSON.stringify(doc, null, 1) + "\r\n";
-  fs.writeFileSync(paths.presetCatalog, text, "utf8");
+  if (doc.aeExe) {
+    const file = catalogFile(paths, doc.aeExe);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text, "utf8");
+  }
+  // 保留当前选择的快照，兼容旧面板和现有 Hub 读接口。
+  if (activate) fs.writeFileSync(paths.presetCatalog, text, "utf8");
 }
 
 function normalize(value) {
   return String(value || "").replace(/\\/g, "/");
-}
-
-/** 从 AfterFX.exe 反推安装目录、Presets 目录、年份 */
-function describeAe(aeExe) {
-  const exe = path.resolve(String(aeExe || ""));
-  const support = path.dirname(exe);
-  const install = path.dirname(support);
-  const installName = path.basename(install);
-  const yearMatch = installName.match(/(\d{4})/);
-  return {
-    exe,
-    support,
-    install,
-    installName,
-    year: yearMatch ? Number(yearMatch[1]) : 0,
-    installPresets: path.join(support, "Presets"),
-  };
 }
 
 function walkFfx(dir, callback, depth) {
@@ -117,29 +117,53 @@ function scanRoot(rootPath, kind, items, seen) {
   return count;
 }
 
+// 外部预设包有时会把整套 AE 分类再嵌套一层。仅对路径后缀、大小均匹配的
+// 候选比较文件内容，避免把用户改过的同名预设当作副本。
+function linkCopies(items) {
+  const byRelative = new Map(items.map((item) => [item.relative.toLowerCase(), item]));
+  for (const item of items) {
+    const parts = item.relative.toLowerCase().split("/");
+    for (let start = parts.length - 2; start > 0; start--) {
+      const original = byRelative.get(parts.slice(start).join("/"));
+      if (!original || original.size !== item.size) continue;
+      try {
+        if (!fs.readFileSync(original.path).equals(fs.readFileSync(item.path))) continue;
+        item.previewKey = original.relative;
+        break;
+      } catch { /* 读取失败时独立处理 */ }
+    }
+  }
+}
+
 /**
  * 扫描所选 AE 版本的预设目录并写 preset_catalog.json。
  * @param {ReturnType<import("./paths").createPaths>} paths
- * @param {{aeExe?: string, force?: boolean}} [options]
+ * @param {{aeExe?: string, force?: boolean, activate?: boolean}} [options]
  */
 function scanAePresets(paths, options = {}) {
   const aeExe = String(options.aeExe || "");
   if (!aeExe) return { ok: false, reason: "no_ae" };
-  const ae = describeAe(aeExe);
-  const cached = readCatalog(paths);
-  if (!options.force && cached && normalize(cached.aeExe).toLowerCase() === normalize(ae.exe).toLowerCase()) {
+  const cached = !options.force && readCatalog(paths, aeExe);
+  if (cached) {
     const scanned = Date.parse(cached.scannedAt || "");
-    if (Number.isFinite(scanned) && Date.now() - scanned < CATALOG_TTL_MS) {
+    const age = Date.now() - scanned;
+    if (age >= 0 && age < CATALOG_TTL_MS) {
+      const active = readCatalog(paths);
+      if (options.activate !== false && (!active || active.aeExe !== cached.aeExe || active.scannedAt !== cached.scannedAt)) {
+        fs.writeFileSync(paths.presetCatalog, JSON.stringify(cached, null, 1) + "\r\n", "utf8");
+      }
       return { ...cached, ok: true, cached: true };
     }
   }
 
+  const ae = describeAe(aeExe);
   const userPresets = ae.year
     ? path.join(paths.docsDir, "Adobe", `After Effects ${ae.year}`, "User Presets")
     : "";
   const items = [];
   const seen = new Set();
   const installCount = scanRoot(ae.installPresets, "install", items, seen);
+  linkCopies(items);
   const userCount = scanRoot(userPresets, "user", items, seen);
   items.sort((a, b) => {
     if (a.source !== b.source) return a.source.localeCompare(b.source, "zh");
@@ -151,6 +175,7 @@ function scanAePresets(paths, options = {}) {
     aeExe: normalize(ae.exe),
     aeVersion: String(ae.year || ""),
     aeMajor: ae.year || 0,
+    scannedMs: Date.now(),
     scannedAt: new Date().toISOString(),
     count: items.length,
     roots: [
@@ -169,7 +194,7 @@ function scanAePresets(paths, options = {}) {
     ],
     items,
   };
-  writeCatalog(paths, doc);
+  writeCatalog(paths, doc, options.activate !== false);
   return { ...doc, ok: true, cached: false };
 }
 
@@ -183,6 +208,7 @@ function isExternalPreset(paths, fullPath) {
 
 module.exports = {
   VERSION,
+  catalogFile,
   readCatalog,
   writeCatalog,
   scanAePresets,

@@ -60,10 +60,12 @@ test("PluginEffectJob: catalogOnly 传 -CatalogOnly，不传 -Todo", () => {
     paths,
     script: makeScript(paths, "generate_plugin_effects.ps1"),
   });
-  const result = job.start({ ae: "C:/AE/AfterFX.exe", catalogOnly: true, limit: 3, rounds: 4 });
+  const catalogId = "a9cdec33a15bd1afd2e7dce3";
+  const result = job.start({ ae: "C:/AE/AfterFX.exe", catalogOnly: true, catalogId, limit: 3, rounds: 4 });
   assert.equal(result.ok, true);
   assert.equal(job.getMode(), "catalog");
   assert.ok(hasArg(captured.args, "-CatalogOnly"));
+  assert.ok(hasArg(captured.args, "-CatalogId", catalogId));
   assert.ok(!captured.args.includes("-Todo"));
   assert.ok(hasArg(captured.args, "-Limit", "3"));
   assert.ok(hasArg(captured.args, "-Rounds", "4"));

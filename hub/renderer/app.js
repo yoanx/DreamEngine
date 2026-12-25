@@ -1871,6 +1871,7 @@ async function renderSelectedPresets() {
       meta: [item.external ? "AE 预设" : "我的预设", item.rendered ? "已生成" : "未生成"].join(" · "),
       status: item.rendered ? "rendered" : "pending",
       stale: !!item.stale,
+      previewKey: item.previewKey,
       presetPath,
       fps: Number(item.fps) || 0,
       cellSize: Number(item.cellSize) || 720,
@@ -1884,7 +1885,7 @@ async function loadPresets(options = {}) {
   if (!options.skipSync && hubHas("syncAePresets")) {
     try {
       const synced = await window.hub.syncAePresets({ force: !!options.force });
-      if (synced && synced.ok) state.presetCatalog = synced;
+      state.presetCatalog = synced && synced.ok ? synced : null;
     } catch {
       /* 同步失败不阻塞预设库读取 */
     }
@@ -3060,6 +3061,7 @@ async function renderSinglePreset(item) {
         meta: [item.external ? "AE 预设" : "我的预设", item.rendered ? "已生成" : "未生成"].join(" · "),
         status: item.rendered ? "rendered" : "pending",
         presetPath: item.path,
+        previewKey: item.previewKey,
         fps: Number(item.fps) || 0,
         cellSize: Number(item.cellSize) || 720,
         format: String(item.format || "png"),
@@ -3246,6 +3248,49 @@ function paintSyncStatus() {
   }
 }
 
+function paintAeInstallations(ae) {
+  const list = $("aeInstallations");
+  if (!list) return;
+  list.replaceChildren();
+  const current = pathKey(ae.exe);
+  const pinned = pathKey(ae.manualExe);
+  function append(parent, tag, cls, text) {
+    const node = document.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    parent.appendChild(node);
+    return node;
+  }
+  const rows = [...(ae.installed || []), ...(ae.missing || []).map((exe) => ({ exe, missing: true }))];
+  for (const item of rows) {
+    const active = current === pathKey(item.exe);
+    const isDefault = pinned === pathKey(item.exe);
+    const row = append(list, "div", "ae-install" + (active ? " active" : item.missing ? " missing" : ""));
+    row.setAttribute("role", "listitem");
+    const heading = append(row, "div", "ae-install-heading");
+    const label = item.version ? "After Effects " + item.version : item.name || "After Effects";
+    append(heading, "span", "", label);
+    if (item.missing) append(heading, "span", "ae-badge", "文件不存在");
+    if (isDefault) append(heading, "span", "ae-badge", "默认");
+    else if (active) append(heading, "span", "ae-badge", "使用中");
+    if (!item.missing) append(heading, "span", "ae-source", item.saved ? "已保存" : "自动检测");
+    append(row, "code", "ae-install-path", item.exe);
+    const actions = append(row, "div", "ae-actions");
+    if (!isDefault && !item.missing) {
+      const use = append(actions, "button", "btn ghost", "设为默认");
+      use.addEventListener("click", () => changeAe("setDefaultAe", item.exe));
+    }
+    const remove = append(actions, "button", "btn ghost ae-remove", "移除");
+    remove.title = "从列表移除，不会卸载 AE";
+    remove.addEventListener("click", () => changeAe("removeAePath", item.exe));
+  }
+  if (!rows.length) append(list, "div", "ae-empty", "未检测到 After Effects");
+  $("setAeExe").textContent = pinned && !ae.manualValid
+    ? "默认路径不可用，已恢复自动检测"
+    : pinned ? "预设和效果分类跟随默认版本" : "自动检测";
+  $("btnClearAeExe").hidden = !pinned;
+}
+
 function fillSettings(snap) {
   const ext = snap.ext || {};
   $("extVersion").textContent = ext.version ? "v" + ext.version : "";
@@ -3255,14 +3300,7 @@ function fillSettings(snap) {
   setRevealTarget("btnOpenExt", ext.extDir);
 
   const ae = snap.ae || {};
-  const manualAe = String(ae.manualExe || "");
-  const aeNode = $("setAeExe");
-  if (aeNode) {
-    aeNode.textContent = manualAe
-      ? (ae.manualValid ? manualAe : manualAe + "（文件不存在）")
-      : (ae.exe || "未检测到 After Effects");
-    aeNode.title = ae.exe || manualAe;
-  }
+  paintAeInstallations(ae);
   const permissionNode = $("setAeScriptPermission");
   if (permissionNode) {
     const permission = ext.aeScriptPermission;
@@ -3285,9 +3323,6 @@ function fillSettings(snap) {
       permissionNode.title = "启动一次 After Effects 后再重新安装以检测";
     }
   }
-  const clearAeButton = $("btnClearAeExe");
-  if (clearAeButton) clearAeButton.disabled = !manualAe;
-
   $("setPresets").textContent = snap.paths.presets;
   const presetSize = (snap.paths && snap.paths.presetSize) || { bytes: 0, files: 0 };
   $("setPresetSize").textContent =
@@ -3385,19 +3420,35 @@ async function setPanelLanguage(lang) {
   setStatus(lang === "en" ? "Interface language changed to English. Reopen the panel to apply it." : "界面语言已改为中文，重新打开面板后生效");
 }
 
-async function chooseAeExe() {
-  if (!hubHas("chooseAeExe")) {
+function chooseAeExe() {
+  return changeAe("chooseAeExe");
+}
+
+function clearAeExe() {
+  return changeAe("clearAeExe");
+}
+
+async function changeAe(action, exe) {
+  if (!hubHas(action)) {
     setStatus("主进程尚未提供 AE 路径设置接口", true);
     return;
   }
+  const manager = $("aeManager");
+  if (manager.inert) return;
+  if (anyJobBusy()) {
+    setStatus("请等待当前 AE 任务结束后再管理安装路径", true);
+    return;
+  }
+  manager.inert = true;
   try {
-    const result = await window.hub.chooseAeExe();
+    const result = await window.hub[action](exe);
     if (!result || !result.ok) {
       if (result && result.reason === "cancelled") {
         setStatus("已取消选择 AfterFX.exe");
         return;
       }
       const messages = {
+        busy: "请等待当前 AE 任务结束后再管理安装路径",
         invalid_ae_exe: "请选择名为 AfterFX.exe 的文件",
         not_found: "所选文件不存在",
       };
@@ -3406,34 +3457,31 @@ async function chooseAeExe() {
       return;
     }
     await refreshAeSelection();
-    setStatus("已使用手动 AE 路径：" + String((result.doc && result.doc.aeExe) || ""));
+    const messages = {
+      chooseAeExe: result.duplicate ? "该路径已在列表中" : "已添加 AE",
+      setDefaultAe: "已更新默认 AE",
+      removeAePath: "已移除 AE 路径",
+      rescanAe: "已重新检测 AE",
+      clearAeExe: "已恢复自动检测 AE",
+    };
+    setStatus(messages[action]);
   } catch (error) {
     setStatus("保存 AE 路径失败：" + String((error && error.message) || error), true);
-  }
-}
-
-async function clearAeExe() {
-  if (!hubHas("clearAeExe")) {
-    setStatus("主进程尚未提供 AE 路径设置接口", true);
-    return;
-  }
-  try {
-    const result = await window.hub.clearAeExe();
-    if (!result || !result.ok) {
-      setStatus("恢复自动检测失败：" + ((result && result.reason) || "未知原因"), true);
-      return;
-    }
-    await refreshAeSelection();
-    setStatus("已恢复自动检测 AE");
-  } catch (error) {
-    setStatus("恢复自动检测失败：" + String((error && error.message) || error), true);
+  } finally {
+    manager.inert = false;
   }
 }
 
 async function refreshAeSelection() {
+  const previous = state.snapshot?.ae?.exe;
   const snap = await refreshAeState();
-  window.PreviewFlow?.setDefaultAe(snap.ae.exe);
-  await loadPresets({ force: true });
+  const changed = pathKey(previous) !== pathKey(snap.ae.exe);
+  if (changed) {
+    if (state.presetCategory.startsWith("ae:")) state.presetCategory = "all";
+    state.effectCategory = "all";
+  }
+  window.PreviewFlow?.setDefaultAe(snap.ae.exe, previous);
+  await Promise.all([loadPresets(), refreshPluginCatalog(), loadEffects()]);
 }
 
 async function choosePreviewRoot() {
@@ -3836,6 +3884,7 @@ function bind() {
   $("btnChoosePreviewRoot").addEventListener("click", choosePreviewRoot);
   $("btnChoosePresetRoot").addEventListener("click", choosePresetRoot);
   $("btnChooseAeExe").addEventListener("click", chooseAeExe);
+  $("btnRescanAe").addEventListener("click", () => changeAe("rescanAe"));
   $("btnClearAeExe").addEventListener("click", clearAeExe);
   $("btnResetPreviewRoot").addEventListener("click", resetPreviewRoot);
   $("btnResetPresetRoot").addEventListener("click", resetPresetRoot);

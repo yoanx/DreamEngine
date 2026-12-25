@@ -47,5 +47,35 @@ test("设置页提供手动选择 AfterFX.exe 的入口", () => {
   assert.match(main, /ae:clear/);
   assert.match(main, /uiPrefs\.setAeExe/);
   assert.match(main, /uiPrefs\.clearAeExe/);
-  assert.match(main, /manualExe/);
+  assert.match(main, /installationState\(uiPrefs\.read\(paths\)/);
+  for (const event of ["ae:default", "ae:remove", "ae:rescan"]) {
+    assert.ok(main.includes('ipcMain.handle("' + event + '"'));
+    assert.ok(preload.includes('ipcRenderer.invoke("' + event + '"'));
+  }
+});
+
+test("同年份的两个渲染选项可按路径区分，插件目录按实际选择的路径校验", async () => {
+  const a = "D:/custom/AE2026/Support Files/AfterFX.exe";
+  const b = "E:/other/AE2026/Support Files/AfterFX.exe";
+  const installed = [a, b].map(exe => ({ exe, version: "2026", name: "AE2026" }));
+  const calls = [];
+  let indexed = a;
+  const ctx = vm.createContext({
+    state: { snapshot: { ae: { installed, exe: a } } },
+    flow: { kind: "effect" }, pathKey: (p) => p.toLowerCase(),
+    readConfirmConfig: () => ({ ae: b }), aeGuardEnabled: () => false,
+    setText() {}, setTimeout(cb) { cb(); },
+    window: { hub: {
+      pluginEffectsMeta: async () => ({ ok: true, aeMajor: 2026, aeExe: indexed }),
+      scanPluginEffects: async ({ ae }) => { calls.push(ae); indexed = ae; return { ok: true }; },
+      pluginEffectsSnapshot: async () => ({ phase: "done" }),
+    } },
+  });
+  const flow = read("renderer/flow.js");
+  vm.runInContext(flow.slice(flow.indexOf("function aeOptions("), flow.indexOf("async function fillBackgroundSelect(")), ctx);
+  assert.equal(new Set(ctx.aeOptions().map(row => row.label)).size, 2);
+  assert.equal(await ctx.ensureEffectCatalogForSelectedAe(), true);
+  assert.equal(await ctx.ensureEffectCatalogForSelectedAe(), true);
+  assert.deepEqual(calls, [b]);
+  assert.equal(ctx.defaultAeExe(), a);
 });

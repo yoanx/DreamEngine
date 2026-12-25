@@ -927,11 +927,12 @@ var AEV_PresetPreview = (function () {
         var ownsQueueItem = true;
         var rawFiles = [];
         var kept = [];
+        var keptNames = {};
 
         /** 清掉上一次的成品帧与残留中间帧：
          *  帧数变少时残留高位帧会被面板误当有效帧；崩溃留下的 raw_####.png
          *  会让下一次渲染弹「文件已存在，是否覆盖」。 */
-        function clearKeptFrames() {
+        function clearKeptFrames(mode) {
             var all = folder.getFiles();
             if (!all) return;
             var re = new RegExp("^" + baseName + "_\\d{4}\\.(?:png|webp)$");
@@ -939,12 +940,16 @@ var AEV_PresetPreview = (function () {
             for (var i = 0; i < all.length; i++) {
                 if (!(all[i] instanceof File)) continue;
                 var pngName = String(all[i].name);
-                if (!re.test(pngName) && !reRaw.test(pngName)) continue;
+                if (mode === "prune") {
+                    if (!re.test(pngName) || keptNames[pngName]) continue;
+                } else if (!reRaw.test(pngName) && (mode === "raw" || !re.test(pngName))) continue;
                 try { all[i].remove(); } catch (e) {}
             }
         }
 
-        clearKeptFrames();
+        // 共享槽重渲失败时仍要保留其它 AE 正在使用的成品。
+        if (opts.replaceShared) clearKeptFrames("raw");
+        else clearKeptFrames();
         try {
             // 时长先给足，后面按关键帧范围调整
             if (opts.targetComp) {
@@ -1206,7 +1211,7 @@ var AEV_PresetPreview = (function () {
                 // AE 2023 偶尔会在模板队列第一次入队时不落文件；重建队列项重试一次。
                 try { if (queueItem && ownsQueueItem) queueItem.remove(); } catch (eRetryRemove) {}
                 queueItem = null;
-                clearKeptFrames();
+                clearKeptFrames("raw");
                 queueItem = opts.targetQueueItem
                     ? opts.targetQueueItem.duplicate()
                     : app.project.renderQueue.items.add(comp);
@@ -1239,11 +1244,18 @@ var AEV_PresetPreview = (function () {
                 var srcFile = rawFiles[idx];
                 var dest = new File(folder.fsName + "/" + baseName + "_" + pad(k, 4) + ".png");
                 try {
-                    srcFile.copy(dest);
-                    kept.push(dest.name);
+                    if (srcFile.copy(dest)) {
+                        kept.push(dest.name);
+                        keptNames[dest.name] = true;
+                    }
                 } catch (eCopy) {}
             }
             if (kept.length === 0) return result("error", [["reason", "copy_frames_failed"]]);
+            if (opts.replaceShared) {
+                clearKeptFrames("prune");
+                try { new File(folder.fsName + "/" + baseName + ".webp").remove(); } catch (eOldAnim) {}
+                try { new File(folder.fsName + "/" + baseName + "_still.webp").remove(); } catch (eOldStill) {}
+            }
 
             return result("ok", [
                 ["sheet", String(sheetIndex)],

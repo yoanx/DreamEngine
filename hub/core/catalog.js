@@ -14,6 +14,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { createHash } = require("node:crypto");
 const effectIdentity = require("./effect_identity");
 
 const CATALOG_HEADER = [
@@ -124,6 +125,23 @@ function readCatalogMeta(paths) {
     scannedAt: String(meta.scannedAt || ""),
     count: Number(meta.count) || 0,
   };
+}
+
+// 单独的 TSV 和元数据跟随安装路径；预览、收藏及用户素材仍共用原目录。
+function forAe(paths, exe, scanning = false) {
+  const key = (value) => value ? path.resolve(value).toLowerCase() : "";
+  const full = key(exe);
+  const id = full ? createHash("sha256").update(full).digest("hex").slice(0, 24) : "unavailable";
+  const base = path.join(paths.probe, "plugin_effect_catalog." + id);
+  const scoped = Object.assign(Object.create(paths), {
+    catalogId: id,
+    pluginCatalog: base + ".tsv",
+    pluginCatalogMeta: base + ".meta.json",
+  });
+  // 旧版只有一份目录。仅当元数据明确指向本安装时才沿用。
+  if (!scanning && full && !fs.existsSync(scoped.pluginCatalogMeta) &&
+      key(readCatalogMeta(paths).aeExe) === full) return paths;
+  return scoped;
 }
 
 /**
@@ -330,6 +348,7 @@ function writeSelection(paths, items) {
 
 module.exports = {
   CATALOG_HEADER,
+  forAe,
   readCatalog,
   readCatalogRows,
   readCatalogMeta,

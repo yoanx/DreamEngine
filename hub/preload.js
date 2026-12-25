@@ -12,6 +12,9 @@ contextBridge.exposeInMainWorld("hub", {
   /* 环境快照：AE 是否运行、扩展装没装、各目录在哪 */
   snapshot: () => ipcRenderer.invoke("hub:snapshot"),
   chooseAeExe: () => ipcRenderer.invoke("ae:choose"),
+  setDefaultAe: (exe) => ipcRenderer.invoke("ae:default", exe),
+  removeAePath: (exe) => ipcRenderer.invoke("ae:remove", exe),
+  rescanAe: () => ipcRenderer.invoke("ae:rescan"),
   clearAeExe: () => ipcRenderer.invoke("ae:clear"),
   appVersion: () => ipcRenderer.invoke("app:version"),
   checkUpdates: () => ipcRenderer.invoke("updates:check"),
@@ -87,6 +90,7 @@ contextBridge.exposeInMainWorld("hub", {
   logPluginEffectsTail: (lines) => ipcRenderer.invoke("plugin-effects:logTail", lines),
   /* 插件效果目录（选择性渲染） */
   pluginEffectsCatalog: () => ipcRenderer.invoke("plugin-effects:catalog"),
+  pluginEffectsMeta: (exe) => ipcRenderer.invoke("plugin-effects:meta", exe),
   scanPluginEffects: (options) => ipcRenderer.invoke("plugin-effects:scan", options),
 
   /* 预览渲染的逐条结果（第 5 步统计与「重试失败项」的唯一数据源） */

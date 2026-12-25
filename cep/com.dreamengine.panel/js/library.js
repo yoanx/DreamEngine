@@ -6,7 +6,7 @@ var AEV_Library = (function () {
     previews: {},
     previewsByKey: {},
     presetPreviewsByPath: {},
-    presetPreviewsByNameLower: {},
+    sharedPresetPreviews: {},
     presetIndexLoading: false,
     previewVariants: {},
     effectBackground: "",
@@ -26,7 +26,6 @@ var AEV_Library = (function () {
     presetFolders: [],
     presetFolder: "",
     presetQuery: "",
-    presetPreviews: {},
     presetCategory: "all",
     // 用户预设文件夹树的展开状态：path -> true 表示已收起
     presetFolderCollapsed: {},
@@ -1324,17 +1323,16 @@ var AEV_Library = (function () {
      加载顺序就是覆盖优先级：旧离线索引 -> 完整 bundled 包 -> 面板现场索引。
      旧离线索引可能只保留部分 PNG 帧，不能让它在同名/同路径上盖掉完整包。 */
   function loadPresetIndex(done) {
-    state.presetPreviews = {};
-    state.presetPreviewsByPath = {};
-    state.presetPreviewsByNameLower = {};
+    var byPath = Object.create(null);
+    var shared = Object.create(null);
     function addPresetPreview(item) {
-      if (!item) return;
-      var name = String(item.name || "");
-      state.presetPreviews[name] = item;
-      state.presetPreviewsByNameLower[name.toLowerCase()] = item;
-      if (item.path && AEV_Prefs && AEV_Prefs.pathKey) {
-        state.presetPreviewsByPath[AEV_Prefs.pathKey(item.path)] = item;
-      }
+      if (!hasPresetPreview(item) || !item.path) return;
+      var path = AEV_Prefs.pathKey(item.path);
+      var prior = byPath[path];
+      if (prior && !item.custom && (prior.previewKey ||
+          (prior.background === "text" && item.background && item.background !== "text"))) return;
+      byPath[path] = item;
+      AEV_PresetIdentity.add(shared, item);
     }
     loadOptionalJson("data/preset_plugin_manifest.json", function (pluginData) {
       var pluginItems = (pluginData && pluginData.items) || [];
@@ -1345,7 +1343,19 @@ var AEV_Library = (function () {
         loadOptionalJson("data/preset_manifest.json", function (data) {
           var items = (data && data.items) || [];
           for (var i = 0; i < items.length; i++) addPresetPreview(items[i]);
-          if (done) done();
+          engine('AEV_Store.readText("preset_custom_previews.json")', function (raw) {
+            var custom = parseEngineResult(raw);
+            var rows = (custom && custom.items) || {};
+            Object.keys(rows).forEach(function (key) {
+              var row = rows[key];
+              if (!row || !AEV_PresetIdentity.key(row)) return;
+              row.custom = true;
+              addPresetPreview(row);
+            });
+            state.presetPreviewsByPath = byPath;
+            state.sharedPresetPreviews = shared;
+            if (done) done();
+          });
         });
       });
     });
@@ -1360,10 +1370,7 @@ var AEV_Library = (function () {
     var key = AEV_Prefs && AEV_Prefs.pathKey
       ? AEV_Prefs.pathKey(item && item.path)
       : "";
-    var preview = state.presetPreviewsByPath[key] ||
-      state.presetPreviews[item.name] ||
-      state.presetPreviewsByNameLower[String(item.name || "").toLowerCase()] ||
-      null;
+    var preview = AEV_PresetIdentity.lookup(state.sharedPresetPreviews, item, state.presetPreviewsByPath[key]);
     return hasPresetPreview(preview) ? preview : null;
   }
 

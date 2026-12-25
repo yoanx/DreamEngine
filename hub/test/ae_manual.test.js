@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const { createPaths } = require("../core/paths");
 const uiPrefs = require("../core/ui_prefs");
-const { findAfterFX, bestAfterFX, __internals } = require("../core/ae");
+const { findAfterFX, bestAfterFX, installationState, __internals } = require("../core/ae");
 
 function makeAfterFX(dir, year) {
   const support = path.join(dir, `Adobe After Effects ${year}`, "Support Files");
@@ -21,6 +21,62 @@ function customRoot(t) {
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   return root;
 }
+
+test("多路径管理：迁移旧路径、去重、切换、移除、重新检测均保留其他安装", (t) => {
+  const root = customRoot(t);
+  const paths = createPaths({ docsDir: root, appData: root });
+  const a = makeAfterFX(path.join(root, "第一套"), 2026);
+  const b = makeAfterFX(path.join(root, "另一套"), 2026);
+  const c = makeAfterFX(path.join(root, "Adobe"), 2021);
+  const list = () => installationState(uiPrefs.read(paths), c, { roots: [], registered: [a, c] });
+  uiPrefs.write(paths, { aeExe: a, theme: "light", panelNav: "classic" });
+  assert.deepEqual(uiPrefs.read(paths).aePaths, [a]);
+  assert.equal(uiPrefs.setAeExe(paths, b, { addOnly: true }).ok, true);
+  assert.equal(uiPrefs.setAeExe(paths, b.replace(/\\/g, "/"), { addOnly: true }).duplicate, true);
+  assert.equal(list().exe, a);
+  assert.equal(list().installed.length, 3);
+  assert.equal(list().installed.filter(row => row.saved).length, 2);
+  assert.equal(list().installed.filter(row => row.version === "2026").length, 2);
+  uiPrefs.setAeExe(paths, b);
+  uiPrefs.setPanelLang(paths, "en");
+  assert.equal(list().exe, b);
+  assert.deepEqual(uiPrefs.read(paths).aePaths, [a, b]);
+  uiPrefs.removeAePath(paths, a);
+  assert.deepEqual(list().installed.map(row => row.exe), [c, b]);
+  assert.ok(fs.existsSync(a));
+  assert.equal(list().exe, b);
+  uiPrefs.resetAeDetection(paths);
+  assert.equal(list().installed.length, 3);
+  assert.deepEqual(uiPrefs.read(paths).aePaths, [b]);
+  uiPrefs.removeAePath(paths, b);
+  assert.equal(list().exe, c);
+  uiPrefs.setAeExe(paths, b);
+  assert.ok(list().installed.some(row => row.exe === b));
+  uiPrefs.clearAeExe(paths);
+  assert.equal(list().exe, c);
+  assert.deepEqual(uiPrefs.read(paths).aePaths, [b]);
+  assert.equal(uiPrefs.read(paths).panelNav, "classic");
+  assert.equal(uiPrefs.read(paths).theme, "light");
+});
+
+test("默认版本暂时不可用时保留其记录，恢复后优先使用，最后一套可移除", (t) => {
+  const root = customRoot(t);
+  const paths = createPaths({ docsDir: root, appData: root });
+  const a = makeAfterFX(path.join(root, "外接盘"), 2021);
+  const b = makeAfterFX(root, 2026);
+  const list = () => installationState(uiPrefs.read(paths), "", { roots: [], registered: [b] });
+  uiPrefs.setAeExe(paths, a);
+  fs.unlinkSync(a);
+  assert.deepEqual(list().missing, [a]);
+  assert.equal(list().manualValid, false);
+  assert.equal(list().exe, b);
+  fs.writeFileSync(a, "");
+  assert.equal(list().exe, a);
+  uiPrefs.removeAePath(paths, a);
+  uiPrefs.removeAePath(paths, b);
+  assert.equal(list().exe, "");
+  assert.deepEqual(list().installed, []);
+});
 
 test("自定义目录中的 InstallPath 可指向安装根、Support Files 或程序本身", (t) => {
   const exe = makeAfterFX(path.join(customRoot(t), "图像 制作", "自选目录"), "2025");
