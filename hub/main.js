@@ -15,7 +15,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const { createPaths } = require("./core/paths");
-const { findAfterFX, bestAfterFX, isAERunning } = require("./core/ae");
+const { findAfterFX, bestAfterFX, validAfterFX, refreshRunningPaths, isAERunning } = require("./core/ae");
 const presets = require("./core/presets");
 const presetSources = require("./core/preset_sources");
 const presetCategories = require("./core/preset_categories");
@@ -125,10 +125,10 @@ function manualAeExe() {
 
 function preferredAe() {
   const manual = manualAeExe();
-  if (manual && fs.existsSync(manual)) return manual;
+  if (validAfterFX(manual)) return manual;
   const meta = readCatalogMetaSafe();
   const exe = String(meta.aeExe || "");
-  if (exe && fs.existsSync(exe)) return exe;
+  if (validAfterFX(exe)) return exe;
   return bestAfterFX();
 }
 
@@ -152,21 +152,24 @@ function invalidateSnapshotCache() {
   snapshotStaticCache = null;
 }
 
-function snapshotStaticParts() {
+async function snapshotStaticParts() {
   const now = Date.now();
   if (snapshotStaticCache && now - snapshotStaticCache.at < SNAPSHOT_STATIC_MS) {
     return snapshotStaticCache;
   }
+  const running = isAERunning();
+  if (running) await refreshRunningPaths();
   const manualExe = manualAeExe();
-  const versions = findAfterFX({ manual: manualExe ? [manualExe] : [] });
+  const selection = { manual: manualExe, catalog: readCatalogMetaSafe().aeExe };
+  const versions = findAfterFX(selection);
   snapshotStaticCache = {
     at: now,
     ae: {
-      running: isAERunning(),
-      installed: versions.map((v) => ({ name: v.name, version: v.version, exe: v.exe })),
-      exe: preferredAe(),
+      running,
+      installed: versions,
+      exe: bestAfterFX({ ...selection, installed: versions }),
       manualExe,
-      manualValid: !!manualExe && fs.existsSync(manualExe),
+      manualValid: validAfterFX(manualExe),
     },
     ext: install.status(paths),
     previewSize: previewPaths.storageInfo(paths),
@@ -175,12 +178,12 @@ function snapshotStaticParts() {
   return snapshotStaticCache;
 }
 
-function snapshot() {
+async function snapshot() {
   const previewRoot = previewPaths.currentRoot(paths);
   const presetRoot = presetPaths.currentRoot(paths);
   try { fs.mkdirSync(previewRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
   try { fs.mkdirSync(presetRoot, { recursive: true }); } catch { /* 目录不可用时仍返回路径 */ }
-  const cached = snapshotStaticParts();
+  const cached = await snapshotStaticParts();
   return {
     ae: cached.ae,
     catalogMeta: readCatalogMetaSafe(),
@@ -418,7 +421,7 @@ function registerIpc() {
   // 扫描所选 AE 的安装 Presets + User Presets，只写外部索引，不复制文件
   ipcMain.handle("presets:sync", (_event, options) => {
     const opts = options || {};
-    const aeExe = String(opts.ae || "").trim() || preferredAe();
+    const aeExe = validAfterFX(opts.ae) ? opts.ae : preferredAe();
     if (!aeExe) return { ok: false, reason: "no_ae" };
     const result = presetSources.scanAePresets(paths, {
       aeExe,
@@ -776,11 +779,12 @@ function registerIpc() {
         limit: Math.max(selectedPaths.length, 1),
       };
     }
-    // 外部 AE 预设需要靠 -AE 推导允许的 Presets 根目录；没选版本时用
-    // 最近一次外部索引里的 AE，避免 ps1 把外部路径当成非法路径。
+    // 手选目录优先。只有未手选时才使用外部预设索引中的有效 AE。
     if (!opts.ae && (opts.presetList || opts.onlyPreset)) {
       const externalCatalog = presetSources.readCatalog(paths);
-      if (externalCatalog && externalCatalog.aeExe) opts.ae = externalCatalog.aeExe;
+      const manual = manualAeExe();
+      if (validAfterFX(manual)) opts.ae = manual;
+      else if (externalCatalog && validAfterFX(externalCatalog.aeExe)) opts.ae = externalCatalog.aeExe;
     }
     if (!opts.ae) opts.ae = preferredAe();
     const statePath = paths.hubState;
@@ -1316,7 +1320,7 @@ if (!gotLock) {
     }
   });
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     paths = buildPaths();
     rememberHubPath(paths);
     try { previewPaths.migratePreviewLayout(paths); } catch { /* 布局迁移失败不阻塞启动 */ }
@@ -1429,7 +1433,7 @@ if (!gotLock) {
     registerIpc();
 
     if (isSelftest) {
-      console.log(JSON.stringify(snapshot(), null, 2));
+      console.log(JSON.stringify(await snapshot(), null, 2));
       app.quit();
       return;
     }

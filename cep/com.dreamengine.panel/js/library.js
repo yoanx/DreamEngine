@@ -2224,14 +2224,28 @@ var AEV_Library = (function () {
     });
   }
 
+  function presetFailure(data) {
+    if (data && data.detail) return data.detail;
+    var reason = data && data.reason;
+    if (reason === "no_comp") return L("preset.noComp");
+    if (reason === "no_layer") return L("preset.noLayer");
+    if (reason === "layer_locked") return L("preset.locked");
+    if (reason === "no_preset") return L("preset.noFile");
+    if (reason && reason.indexOf("ERR:") === 0) return reason.slice(4);
+    if (data && data.status === "no_effect") return L("preset.noChange");
+    if (data && data.attempts && data.attempts.join) {
+      var attempts = data.attempts.join(" | ");
+      if (attempts) return attempts;
+    }
+    if (reason && reason !== "empty_result" && reason !== "bad_json") return reason;
+    return L("preset.noResult");
+  }
+
   function applyPresetWithPath(item) {
     engine("AEV_Presets.contextJson()", function (ctxResult) {
       var ctx = parseEngineResult(ctxResult);
       if (!ctx || !ctx.comp) {
-        setStatus(
-          state.lang === "zh" ? "请先在 AE 里选中一个合成" : "Select a composition in AE first",
-          true
-        );
+        setStatus(ctx && ctx.reason ? presetFailure(ctx) : L("preset.noComp"), true);
         return;
       }
       setStatus(state.lang === "zh" ? "正在应用预设…" : "Applying preset…", false);
@@ -2245,11 +2259,11 @@ var AEV_Library = (function () {
           if (data && data.status === "ok" && data.best) {
             recordRecent("presets", item.path);
             renderPresetList();
-            setStatus(L("preset.applied", [item.name, data.best.kind, data.best.effects]), false);
+            var message = data.best.effects > 0 ? "preset.applied" : "preset.appliedAnimation";
+            setStatus(L(message, [item.name, data.best.kind, data.best.effects]), false);
             checkPresetDependencies(ctx.comp);
           } else {
-            var attempts = (data && data.attempts) || [];
-            setStatus(L("preset.notApplied", [attempts.join(" | ") || L("msg.unknown")]), true);
+            setStatus(L("preset.notApplied", [presetFailure(data)]), true);
           }
         }
       );

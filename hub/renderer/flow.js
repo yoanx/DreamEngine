@@ -598,16 +598,13 @@
         : [];
     return installed.map((entry) => ({
       value: String(entry.exe || ""),
-      label: `${String(entry.name || entry.version || "After Effects")} (${String(entry.version || "")})`,
+      label: entry.version ? `${entry.name} (${entry.version})` : entry.name || entry.exe,
     }));
   }
 
-  /** 没存过选择时，默认用插件目录扫描的那一版 AE，避免目录/缓存与实际 AE 对不上。 */
+  /** 默认使用主进程校验过的路径，已手选的安装优先于历史扫描记录。 */
   function defaultAeExe() {
-    const meta = state && state.snapshot && state.snapshot.catalogMeta;
-    const exe = meta ? String(meta.aeExe || "") : "";
-    if (!exe) return "";
-    return aeOptions().some((entry) => entry.value === exe) ? exe : "";
+    return state.snapshot?.ae?.exe || "";
   }
 
   function aeYearForExe(exe) {
@@ -752,7 +749,7 @@
 
     /* 配置表单回显 */
     const config = flow.plan.config;
-    if (!config.ae) config.ae = defaultAeExe();
+    if (!config.ae || !aeOptions().some((item) => item.value === config.ae)) config.ae = defaultAeExe();
     const aeNode = el("flowAeVersion");
     if (aeNode) fillSelect(aeNode, aeOptions().concat([{ value: "", label: "默认（跟随插件目录版本）" }]), config.ae);
     fillBackgroundSelect();
@@ -2371,6 +2368,10 @@
 
   window.PreviewFlow = {
     show: onShow,
+    setDefaultAe(exe) {
+      flow.plan.config.ae = exe;
+      saveConfig();
+    },
     enterFromLibrary,
     goToStep: (step, options) => {
       if (options && options.force) {

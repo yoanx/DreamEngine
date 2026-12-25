@@ -423,6 +423,8 @@ var AEV_PresetCategories = (function () {
         }
         for (var favorite in doc.favorites) {
             if (doc.favorites.hasOwnProperty(favorite) && !valid[favorite]) {
+                // 共享收藏里还会有其他 AE 版本的内置预设，当前宿主的列表不包含它们。
+                if (favorite.indexOf("/support files/presets/") >= 0 && new File(favorite).exists) continue;
                 delete doc.favorites[favorite];
             }
         }

@@ -6,7 +6,7 @@ const path = require("node:path");
 
 const { createPaths } = require("../core/paths");
 const uiPrefs = require("../core/ui_prefs");
-const { findAfterFX, bestAfterFX } = require("../core/ae");
+const { findAfterFX, bestAfterFX, __internals } = require("../core/ae");
 
 function makeAfterFX(dir, year) {
   const support = path.join(dir, `Adobe After Effects ${year}`, "Support Files");
@@ -15,6 +15,69 @@ function makeAfterFX(dir, year) {
   fs.writeFileSync(exe, "");
   return exe;
 }
+
+function customRoot(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "de-ae-custom-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test("自定义目录中的 InstallPath 可指向安装根、Support Files 或程序本身", (t) => {
+  const exe = makeAfterFX(path.join(customRoot(t), "图像 制作", "自选目录"), "2025");
+  const support = path.dirname(exe);
+  for (const value of [path.dirname(support), support + path.sep, exe]) {
+    const registered = __internals.adobeInstallCandidates(([, key]) => {
+      if (!key.startsWith("HKCU\\SOFTWARE\\WOW6432Node")) throw new Error("key not found");
+      return '    InstallPath    REG_SZ    "' + value + '"\r\n';
+    });
+    const found = findAfterFX({ roots: [], registered });
+    assert.deepEqual(found.map((item) => item.exe), [exe]);
+  }
+});
+
+test("直接扫描 Adobe 目录不重复拼接，兼容同级 AE 年份目录", (t) => {
+  const root = customRoot(t);
+  const adobe = path.join(root, "Adobe");
+  const old = makeAfterFX(adobe, "2021");
+  const latest = path.join(adobe, "AE2026", "Support Files", "AfterFX.exe");
+  fs.mkdirSync(path.dirname(latest), { recursive: true });
+  fs.writeFileSync(latest, "");
+  const found = findAfterFX({ roots: [adobe], registered: [] });
+  assert.deepEqual(found.map((entry) => entry.exe), [old, latest]);
+  assert.equal(bestAfterFX({ installed: found }), latest);
+});
+
+test("卸载记录只采纳 AEFT 的安装目录，忽略同名字段和其它 Adobe 应用", (t) => {
+  const folder = path.join(customRoot(t), "设计工具");
+  const exe = makeAfterFX(folder, "2024");
+  const key = "HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\";
+  const roots = __internals.uninstallRoots(() => [
+    key + "AEFT_24_1", "    InstallLocation    REG_SZ    " + folder,
+    key + "PPRO_24_1", "    InstallLocation    REG_SZ    " + path.join(folder, "other"),
+  ].join("\r\n"));
+  assert.deepEqual(roots, [folder]);
+  assert.equal(bestAfterFX({ roots, registered: [] }), exe);
+});
+
+test("手选版本优先于上次扫描，旧路径失效后用有效版本", (t) => {
+  const home = customRoot(t);
+  const old = makeAfterFX(path.join(home, "中文 目录"), "2021");
+  const latest = makeAfterFX(home, "2026");
+  const options = { roots: [], registered: [latest], manual: old, catalog: latest };
+  assert.equal(bestAfterFX(options), old);
+  assert.equal(bestAfterFX({ ...options, manual: "", catalog: old }), old);
+  fs.unlinkSync(old);
+  assert.equal(bestAfterFX({ ...options, catalog: old }), latest);
+});
+
+test("排除同名目录和伪后缀，避免误报安装成功", (t) => {
+  const root = customRoot(t);
+  const dir = path.join(root, "AfterFX.exe");
+  const file = path.join(root, "OtherAfterFX.exe");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(file, "");
+  assert.deepEqual(findAfterFX({ roots: [], registered: [dir, file] }), []);
+});
 
 test("手动 AE 路径可以绕过默认目录扫描", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "de-ae-manual-"));

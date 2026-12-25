@@ -2,9 +2,31 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 
 const HUB = path.resolve(__dirname, "..");
 const read = (relative) => fs.readFileSync(path.join(HUB, relative), "utf8");
+
+test("状态栏和渲染默认值使用同一选择，不受旧版索引和安装顺序影响", async () => {
+  const first = { version: "2021", exe: "D:/AE2021/Support Files/AfterFX.exe" };
+  const chosen = { version: "2026", exe: "E:/创作工具/AE2026/Support Files/AfterFX.exe" };
+  const snap = { ae: { installed: [first, chosen], exe: chosen.exe }, catalogMeta: { aeExe: first.exe } };
+  const badge = {};
+  const ctx = vm.createContext({
+    window: { hub: { snapshot: async () => snap } }, state: {}, $: () => badge, fillSettings() {},
+  });
+  const app = read("renderer/app.js");
+  const flow = read("renderer/flow.js");
+  vm.runInContext(app.slice(app.indexOf("async function refreshAeState("), app.indexOf("function closeRenderLog(")), ctx);
+  vm.runInContext(flow.slice(flow.indexOf("function defaultAeExe("), flow.indexOf("function aeYearForExe(")), ctx);
+  await ctx.refreshAeState();
+  assert.equal(badge.textContent, "After Effects 2026");
+  assert.equal(ctx.defaultAeExe(), chosen.exe);
+  snap.ae = { installed: [], exe: "" };
+  await ctx.refreshAeState();
+  assert.equal(badge.textContent, "未检测到 After Effects");
+  assert.equal(ctx.defaultAeExe(), "");
+});
 
 test("设置页提供手动选择 AfterFX.exe 的入口", () => {
   const html = read("renderer/index.html");

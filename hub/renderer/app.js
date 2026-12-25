@@ -394,6 +394,7 @@ function setView(name) {
   if (target === "effects") loadEffects();
   else if (state.effectHoverStop) state.effectHoverStop();
 
+  if (target === "settings") refreshAeState();
   if (target === "render") {
     if (window.PreviewFlow && typeof window.PreviewFlow.show === "function") {
       window.PreviewFlow.show();
@@ -1881,9 +1882,8 @@ async function renderSelectedPresets() {
 
 async function loadPresets(options = {}) {
   if (!options.skipSync && hubHas("syncAePresets")) {
-    const ae = (state.snapshot && state.snapshot.catalogMeta && state.snapshot.catalogMeta.aeExe) || "";
     try {
-      const synced = await window.hub.syncAePresets({ ae, force: !!options.force });
+      const synced = await window.hub.syncAePresets({ force: !!options.force });
       if (synced && synced.ok) state.presetCatalog = synced;
     } catch {
       /* 同步失败不阻塞预设库读取 */
@@ -1926,8 +1926,7 @@ async function syncAePresets(force) {
   $("btnSyncAePresets").disabled = true;
   setStatus("正在同步 AE 预设（只建索引，不复制文件）…");
   try {
-    const ae = (state.snapshot && state.snapshot.catalogMeta && state.snapshot.catalogMeta.aeExe) || "";
-    const result = await window.hub.syncAePresets({ ae, force: !!force });
+    const result = await window.hub.syncAePresets({ force: !!force });
     if (!result || !result.ok) {
       const reason = (result && result.reason) || "";
       setStatus(
@@ -2991,11 +2990,10 @@ async function syncEffectCategories() {
     setStatus("主进程尚未提供扫描插件目录接口", true);
     return;
   }
-  const ae = (state.snapshot && state.snapshot.catalogMeta && state.snapshot.catalogMeta.aeExe) || "";
   setStatus("正在同步 AE 分类…");
   state.pluginCatalogScanning = true;
   try {
-    const started = await window.hub.scanPluginEffects({ ae });
+    const started = await window.hub.scanPluginEffects({});
     if (!started || !started.ok) {
       setStatus("扫描启动失败：" + ((started && started.reason) || "未知原因"), true);
       return;
@@ -3037,12 +3035,12 @@ async function refreshAeState() {
   const badge = $("aeState");
   if (badge) {
     const ae = snap.ae || {};
-    const first = (ae.installed || [])[0];
+    const selected = (ae.installed || []).find((item) => item.exe === ae.exe);
     badge.textContent = ae.running
       ? "After Effects 运行中"
-      : first
-        ? "After Effects " + (first.version || "")
-        : "After Effects 未安装";
+      : selected
+        ? (selected.version ? "After Effects " + selected.version : selected.name)
+        : "未检测到 After Effects";
   }
   fillSettings(snap);
   return snap;
@@ -3262,8 +3260,8 @@ function fillSettings(snap) {
   if (aeNode) {
     aeNode.textContent = manualAe
       ? (ae.manualValid ? manualAe : manualAe + "（文件不存在）")
-      : "自动检测";
-    aeNode.title = manualAe;
+      : (ae.exe || "未检测到 After Effects");
+    aeNode.title = ae.exe || manualAe;
   }
   const permissionNode = $("setAeScriptPermission");
   if (permissionNode) {
@@ -3407,7 +3405,7 @@ async function chooseAeExe() {
       setStatus("保存 AE 路径失败：" + (messages[reason] || reason || "未知原因"), true);
       return;
     }
-    await refreshAeState();
+    await refreshAeSelection();
     setStatus("已使用手动 AE 路径：" + String((result.doc && result.doc.aeExe) || ""));
   } catch (error) {
     setStatus("保存 AE 路径失败：" + String((error && error.message) || error), true);
@@ -3425,11 +3423,17 @@ async function clearAeExe() {
       setStatus("恢复自动检测失败：" + ((result && result.reason) || "未知原因"), true);
       return;
     }
-    await refreshAeState();
+    await refreshAeSelection();
     setStatus("已恢复自动检测 AE");
   } catch (error) {
     setStatus("恢复自动检测失败：" + String((error && error.message) || error), true);
   }
+}
+
+async function refreshAeSelection() {
+  const snap = await refreshAeState();
+  window.PreviewFlow?.setDefaultAe(snap.ae.exe);
+  await loadPresets({ force: true });
 }
 
 async function choosePreviewRoot() {

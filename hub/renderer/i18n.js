@@ -412,7 +412,7 @@
     "扫描启动失败：": "Scan start failed: ",
     "同步 AE 分类失败：": "AE category sync failed: ",
     "After Effects 运行中": "After Effects running",
-    "After Effects 未安装": "After Effects not installed",
+    "未检测到 After Effects": "After Effects not detected",
     "不可渲染": "Not renderable",
     "伪效果": "Pseudo effect",
     "已过时": "Obsolete",

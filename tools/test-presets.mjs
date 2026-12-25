@@ -152,6 +152,138 @@ test("AE 面板预设库合并 Hub 的外部 AE 预设索引", () => {
   assert.equal(data.items.some((item) => item.name === "b"), true);
 });
 
+test("AE 2021 使用当前宿主的内置预设，保留 Hub 外部用户库", () => {
+  const home = "D:/Adobe/AE 2021/Support Files";
+  const other = "D:/Adobe/AE 2026/Support Files";
+  const doc = {
+    aeExe: other + "/AfterFX.exe",
+    items: [
+      { path: other + "/Presets/Text/new.ffx", sourceKind: "install", source: "Text" },
+      { path: "D:/User Presets/mine.ffx", sourceKind: "user", source: "用户预设" },
+    ],
+  };
+  class Folder {
+    constructor(path) { this.fsName = path; this.exists = true; }
+    getFiles() {
+      if (this.fsName === home + "/Presets") return [new Folder(this.fsName + "/Text")];
+      if (this.fsName === home + "/Presets/Text") return [new File(this.fsName + "/旧版.ffx")];
+      return [];
+    }
+  }
+  class File {
+    constructor(path) {
+      this.fsName = path;
+      this.name = path.split("/").pop();
+      this.parent = new Folder(path.slice(0, path.lastIndexOf("/")));
+      this.exists = true;
+    }
+    open() { return true; }
+    read() { return JSON.stringify(doc); }
+    close() {}
+  }
+  Folder.appPackage = new Folder(home);
+  Folder.myDocuments = new Folder("D:/Docs");
+  const ctx = vm.createContext({ File, Folder });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/presets.jsx"), ctx);
+  const list = () => JSON.parse(ctx.AEV_Presets.libraryJson()).items;
+  const items = list();
+  assert.deepEqual(items.map(x => x.path), [home + "/Presets/Text/旧版.ffx", doc.items[1].path]);
+  assert.equal(items[0].source, "Text");
+  assert.equal(items[0].sourceKind, "install");
+  Folder.appPackage = new Folder(other);
+  assert.equal(list()[0].path, doc.items[0].path);
+});
+
+test("文字动画器、变换关键帧和效果都只向选中层应用一次，保留 AE 异常详情", () => {
+  let calls = 0, animators = 0, keys = 0, effects = 0;
+  const layer = {
+    name: "Title\u0003text",
+    property(key) {
+      if (key === "ADBE Effect Parade") return { numProperties: effects, property: () => null };
+      if (key === "ADBE Text Properties") return { property: () => ({ numProperties: animators }) };
+      if (key === "ADBE Transform Group") return { numProperties: 1, property: () => ({ numKeys: keys }) };
+    },
+    applyPreset(file) {
+      calls++;
+      if (file.path === "text") animators++;
+      if (file.path === "transform") keys++;
+      if (file.path === "fill") effects++;
+      if (file.path === "newer") throw {
+        valueOf() { throw new Error("AE 2021 不能隐式拼接 Error"); },
+        toString() { return "预设来自较新版本"; },
+      };
+    },
+  };
+  const comp = { name: "Example", numLayers: 1, layer: () => layer };
+  const ctx = vm.createContext({
+    app: { project: { activeItem: comp, items: { 1: { ...comp, numLayers: 0 }, length: 1 } } },
+    File: class { constructor(path) { this.path = path; this.exists = path !== "missing"; } },
+  });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/presets.jsx"), ctx);
+  const apply = name => JSON.parse(ctx.AEV_Presets.applyJson(comp.name, name, 1));
+  for (const name of ["text", "transform", "fill"]) {
+    const res = apply(name);
+    assert.equal(res.status, "ok");
+    assert.equal(res.best.kind, layer.name);
+  }
+  assert.equal(calls, 3);
+  assert.equal(apply("newer").detail, "预设来自较新版本");
+  assert.equal(apply("missing").reason, "no_preset");
+  assert.equal(apply("nothing").status, "no_effect");
+  layer.locked = true;
+  assert.equal(apply("text").reason, "layer_locked");
+  comp.numLayers = 0;
+  assert.equal(apply("text").reason, "no_layer");
+});
+
+test("自动新建的图层插在最上方时，不会误删原图层", () => {
+  const layers = [];
+  const target = {
+    name: "Original",
+    get index() { return layers.indexOf(this) + 1; },
+    property: () => null,
+    remove() { layers.splice(layers.indexOf(this), 1); },
+    applyPreset() { layers.unshift({ remove: this.remove }); },
+  };
+  layers.push(target);
+  const comp = { name: "test", get numLayers() { return layers.length; }, layer: i => layers[i - 1] };
+  const ctx = vm.createContext({
+    app: { project: { activeItem: comp } },
+    File: class { constructor() { this.exists = true; } },
+  });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/presets.jsx"), ctx);
+  assert.equal(JSON.parse(ctx.AEV_Presets.applyJson(comp.name, "x.ffx", 1)).status, "no_effect");
+  assert.deepEqual(layers, [target]);
+});
+
+test("切换 AE 版本时保留另一版本仍存在的内置预设收藏", () => {
+  const path = "d:/ae2026/support files/presets/text/one.ffx";
+  const ctx = vm.createContext({
+    AEV_Store: {
+      readTextState: () => ({ ok: true, text: JSON.stringify({ favorites: { [path]: true, "d:/gone.ffx": true } }) }),
+      writeText: () => "OK:/preset_categories.json",
+    },
+    File: class { constructor(name) { this.exists = name === path; } },
+  });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/preset_categories.jsx"), ctx);
+  const doc = JSON.parse(ctx.AEV_PresetCategories.pruneFavoritesJson("[]"));
+  assert.deepEqual(doc.favorites, { [path]: true });
+});
+
+test("面板展示预设错误详情、桥接错误或明确的图层提示", () => {
+  const lib = read("cep/com.dreamengine.panel/js/library.js");
+  const context = vm.createContext({});
+  vm.runInContext(read("cep/com.dreamengine.panel/js/i18n.js"), context);
+  context.L = key => context.AEV_t(key, "zh");
+  vm.runInContext(lib.slice(lib.indexOf("function presetFailure("), lib.indexOf("function applyPresetWithPath(")), context);
+  const fail = context.presetFailure;
+  assert.equal(fail({ detail: "AE 异常", reason: "apply_failed" }), "AE 异常");
+  assert.equal(fail({ reason: "ERR:engine_load:example" }), "engine_load:example");
+  assert.match(fail({ reason: "no_layer" }), /添加图层/);
+  assert.match(fail({ status: "no_effect" }), /未检测到变化/);
+  assert.match(fail({ reason: "bad_json" }), /AE 未返回/);
+});
+
 test("AE 面板按 Hub 的 AE 来源分类外部预设", () => {
   const lib = read("cep/com.dreamengine.panel/js/library.js");
   const css = read("cep/com.dreamengine.panel/css/style.css");

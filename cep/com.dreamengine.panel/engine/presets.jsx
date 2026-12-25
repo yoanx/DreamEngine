@@ -23,6 +23,9 @@ var AEV_Presets = (function () {
         var out = String(value === undefined || value === null ? "" : value);
         out = out.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
         out = out.replace(/\r/g, "\\r").replace(/\n/g, "\\n").replace(/\t/g, "\\t");
+        out = out.replace(/[\x00-\x1f]/g, function (c) {
+            return "\\u" + ("000" + c.charCodeAt(0).toString(16)).slice(-4);
+        });
         return '"' + out + '"';
     }
 
@@ -183,6 +186,11 @@ var AEV_Presets = (function () {
      * 所以比较时两种都试。
      */
     function findComp(name) {
+        // 项目可以有同名合成，面板刚读取的活动合成优先。
+        try {
+            var active = app.project.activeItem;
+            if (isComp(active) && active.name === name) return active;
+        } catch (eActive) {}
         var items = null;
         try {
             items = app.project.items;
@@ -215,6 +223,7 @@ var AEV_Presets = (function () {
     /** 合成当前状态快照：图层数 / 效果数 / 含关键帧的属性数 */
     function snapshot(comp) {
         var layers = 0, effects = 0, keyProps = 0;
+        var original = [];
         try {
             layers = comp.numLayers;
         } catch (e) {
@@ -228,6 +237,7 @@ var AEV_Presets = (function () {
                 continue;
             }
             if (!layer) continue;
+            original.push(layer);
             var parade = null;
             try {
                 parade = layer.property("ADBE Effect Parade");
@@ -264,7 +274,7 @@ var AEV_Presets = (function () {
                 }
             }
         }
-        return { layers: layers, effects: effects, keyProps: keyProps };
+        return { layers: layers, effects: effects, keyProps: keyProps, original: original };
     }
 
     /** 找到指定类型的图层；layerIndex >= 0 时优先用指定层 */
@@ -385,6 +395,35 @@ var AEV_Presets = (function () {
         return count;
     }
 
+    // 文字动画器、蒙版、形状内容、变换关键帧都不属于效果组。
+    // 不遍历矢量组内部属性，部分 AE 版本读取它们的 numKeys 会报错。
+    function animationState(layer) {
+        var groups = 0, keys = 0;
+        var names = ["ADBE Text Properties", "ADBE Mask Parade", "ADBE Root Vectors Group"];
+        for (var i = 0; i < names.length; i++) {
+            try {
+                var group = layer.property(names[i]);
+                if (group && i === 0) group = group.property("ADBE Text Animators");
+                if (group) groups += Number(group.numProperties) || 0;
+            } catch (eGroup) {}
+        }
+        try {
+            var transform = layer.property("ADBE Transform Group");
+            if (transform) {
+                for (var t = 1; t <= transform.numProperties; t++) {
+                    try { keys += Number(transform.property(t).numKeys) || 0; } catch (eKey) {}
+                }
+            }
+        } catch (eTransform) {}
+        return { groups: groups, keys: keys };
+    }
+
+    function applied(label, effects, keys, attempts) {
+        return '{"status":"ok","best":{"kind":' + jsonText(label) +
+            ',"effects":' + effects + ',"keys":' + keys +
+            '},"attempts":[' + jsonText(attempts.join(" ;; ")) + "]}";
+    }
+
     /**
      * 撤销一次「试探性」应用：把期间新增的效果与图层都清掉。
      *
@@ -392,7 +431,6 @@ var AEV_Presets = (function () {
      * 否则每个候选层都会留一份预设（实测会污染整条图层链）。
      */
     function rollback(comp, target, before, after) {
-        cleanupLayers(comp, before.layers);
         try {
             var parade = target.property("ADBE Effect Parade");
             if (parade) {
@@ -414,19 +452,18 @@ var AEV_Presets = (function () {
         } catch (e2) {}
     }
 
-    /**
-     * 删掉调用期间自动新建的图层（从末尾往前删，避免索引错位） */
-    function cleanupLayers(comp, beforeCount) {
-        var total = 0;
-        try {
-            total = comp.numLayers;
-        } catch (e) {
-            return;
+    // AE 会把新图层插在顶部。按原图层现在的索引保留它们，不能直接删末尾。
+    function cleanupLayers(comp, before) {
+        if (!before.original || before.original.length !== before.layers ||
+            comp.numLayers <= before.layers) return;
+        var keep = {};
+        for (var j = 0; j < before.original.length; j++) {
+            var index = before.original[j].index;
+            if (!index || keep[index]) return;
+            keep[index] = true;
         }
-        for (var i = total; i > beforeCount; i--) {
-            try {
-                comp.layer(i).remove();
-            } catch (e2) {}
+        for (var i = comp.numLayers; i >= 1; i--) {
+            if (!keep[i]) comp.layer(i).remove();
         }
     }
 
@@ -459,6 +496,7 @@ var AEV_Presets = (function () {
 
         var attempts = [];
         var best = null;
+        var lastError = "";
 
         /**
          * 候选图层：指定序号优先，否则遍历全部图层。
@@ -487,13 +525,19 @@ var AEV_Presets = (function () {
             }
         }
         candidates = orderCandidates(candidates);
+        if (!candidates.length) return result("error", [["reason", "no_layer"]]);
 
         for (var i = 0; i < candidates.length; i++) {
             var target = candidates[i];
             var label = layerName(target);
+            if (target.locked) {
+                if (candidates.length === 1) return result("error", [["reason", "layer_locked"]]);
+                continue;
+            }
             trace("apply:try:" + label);
             var before = snapshot(comp);
             before.layerEffects = paradeCount(target);
+            var animBefore = animationState(target);
             trace("apply:before:" + before.effects + "/" + before.keyProps + "/" + before.layers);
             try {
                 // 用 layer.selected = true 选层，**不要**给合成写 selectedLayers 数组：
@@ -513,20 +557,32 @@ var AEV_Presets = (function () {
                 target.applyPreset(file);
                 trace("apply:called");
             } catch (e) {
-                trace("apply:error:" + e);
-                attempts.push(label + "|error|" + e);
-                cleanupLayers(comp, before.layers);
+                // AE 2021 对字符串 + Error 做运算符重载，会再次抛错并吞掉原始异常。
+                lastError = String(e);
+                trace("apply:error:" + lastError);
+                attempts.push(label + "|error|" + lastError);
+                cleanupLayers(comp, before);
                 continue;
             }
+            cleanupLayers(comp, before);
             var after = snapshot(comp);
             after.layerEffects = paradeCount(target);
+            var animAfter = animationState(target);
             trace("apply:after:" + after.effects + "/" + after.keyProps + "/" + after.layers);
             var addedEffects = after.effects - before.effects;
-            var addedKeys = after.keyProps - before.keyProps;
+            var transformKeys = animAfter.keys - animBefore.keys;
+            var addedKeys = after.keyProps - before.keyProps + transformKeys;
+            var addedGroups = animAfter.groups - animBefore.groups;
             var addedLayers = after.layers - before.layers;
             attempts.push(
                 label + "|effects+" + addedEffects + "|keys+" + addedKeys + "|layers+" + addedLayers
             );
+            // 已有确定目标时保留这一次应用。直接写入的动画器和关键帧无法
+            // 通过删除效果回滚，多候选时也不能再给它重复套一次。
+            if (addedGroups > 0 || transformKeys > 0 ||
+                (candidates.length === 1 && (addedEffects > 0 || addedKeys > 0))) {
+                return applied(label, addedEffects, addedKeys, attempts);
+            }
             if (addedEffects > 0 || addedKeys > 0) {
                 var score = addedEffects * 10 + addedKeys * 3;
                 if (!best || score > best.score) {
@@ -544,6 +600,8 @@ var AEV_Presets = (function () {
         }
 
         if (!best) {
+            if (!attempts.length) return result("error", [["reason", "layer_locked"]]);
+            if (lastError) return result("error", [["reason", "apply_failed"], ["detail", lastError]]);
             return '{"status":"no_effect","attempts":[' +
                 jsonText(attempts.join(" ;; ")) + "]}";
         }
@@ -561,15 +619,15 @@ var AEV_Presets = (function () {
             best.layer.selected = true;
             best.layer.applyPreset(file);
         } catch (eFinal) {
+            cleanupLayers(comp, finalBefore);
             return '{"status":"error","reason":"apply_failed","detail":' +
                 jsonText(String(eFinal)) + ',"attempts":[' +
                 jsonText(attempts.join(" ;; ")) + "]}";
         }
+        cleanupLayers(comp, finalBefore);
         var finalAfter = snapshot(comp);
-        return '{"status":"ok","best":{"kind":' + jsonText(best.kind) +
-            ',"effects":' + (finalAfter.effects - finalBefore.effects) +
-            ',"keys":' + (finalAfter.keyProps - finalBefore.keyProps) +
-            '},"attempts":[' + jsonText(attempts.join(" ;; ")) + "]}";
+        return applied(best.kind, finalAfter.effects - finalBefore.effects,
+            finalAfter.keyProps - finalBefore.keyProps, attempts);
     }
 
     /**
@@ -987,6 +1045,16 @@ var AEV_Presets = (function () {
             ',"external":' + (external ? "true" : "false") + "}";
     }
 
+    // Hub 的索引在不同 AE 版本之间共享。内置 .ffx 必须来自当前宿主，
+    // 不按译名跨版本猜测文件（同一预设在不同版本中可能改过名）。
+    function hostInstallRoot(catalog) {
+        if (!catalog || !catalog.aeExe || !Folder.appPackage) return null;
+        var home = Folder.appPackage.fsName;
+        if (pathKey(new File(catalog.aeExe).parent.fsName) === pathKey(home)) return null;
+        var root = new Folder(home + "/Presets");
+        return root.exists ? root : null;
+    }
+
     /** 列出库内的预设：用户库 + Hub 索引的 AE 外部预设，路径去重。 */
     function libraryJson() {
         var dir = libraryDir();
@@ -1023,9 +1091,21 @@ var AEV_Presets = (function () {
 
         var catalog = readExternalCatalog();
         if (catalog) {
+            var hostRoot = hostInstallRoot(catalog);
+            if (hostRoot) {
+                var builtins = [];
+                collect(hostRoot, 0, builtins);
+                for (var bi = 0; bi < builtins.length; bi++) {
+                    var builtin = builtins[bi];
+                    var rel = relativeFolder(hostRoot, builtin.folder);
+                    var source = rel.split("/")[0] || "AE 内置";
+                    add(builtin.path, builtin.name, source, source, "install", true, rel);
+                }
+            }
             for (var j = 0; j < catalog.items.length; j++) {
                 var external = catalog.items[j];
                 if (!external || !external.path) continue;
+                if (hostRoot && external.sourceKind === "install") continue;
                 // 用户预设的文件夹层级：新索引直接给 folderPath，旧索引按 relative 反推
                 var folderPath = "";
                 if (external.folderPath !== undefined && external.folderPath !== null) {
