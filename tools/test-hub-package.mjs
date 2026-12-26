@@ -121,6 +121,9 @@ test("安装器资源包含面板、字体、L1、离线渲染工具和安装脚
   assert.ok(existsSync(resolve(release, "panel/extension/js/about.js")));
   assert.ok(existsSync(resolve(release, "panel/extension/js/sidebar_resize.js")));
   assert.ok(existsSync(resolve(release, "panel/extension/engine/previewgen.jsx")));
+  for (const asset of ["engine/layer_templates.jsx", "engine/template_worker.jsx", "js/layer_templates.js", "css/layer_templates.css"]) {
+    assert.ok(existsSync(resolve(release, "panel/extension", asset)), asset);
+  }
   assert.ok(existsSync(resolve(release, "panel/extension/assets/preview-default.png")));
   assert.ok(existsSync(resolve(HUB, "renderer/about.js")));
   assert.ok(existsSync(resolve(HUB, "renderer/i18n.js")));

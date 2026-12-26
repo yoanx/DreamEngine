@@ -1,4 +1,5 @@
 var AEV_Library = (function () {
+  var templateUI;
   var state = {
     lang: "zh",
     query: "",
@@ -23,6 +24,8 @@ var AEV_Library = (function () {
     pluginPreviewCount: 0,
     // 预设库（M3）：用户自建库里的 .ffx 和 Hub 生成的预览索引
     presets: [],
+    templates: [],
+    templateRoot: "",
     presetFolders: [],
     presetFolder: "",
     presetQuery: "",
@@ -1171,6 +1174,9 @@ var AEV_Library = (function () {
   /** 文件系统中的中文目录和空格必须编码后再交给旧版 CEP。 */
   function dataUrl(relative) {
     var value = String(relative || "").replace(/\\/g, "/").replace(/^\/+/, "");
+    if (value.indexOf("templates/") === 0 && state.templateRoot) {
+      return externalPreviewUrl(state.templateRoot, value.slice(10));
+    }
     if (value.indexOf("previews/") === 0) {
       var previewRelative = value.substring(9).split("/").map(encodeURIComponent).join("/");
       if (!state.previewRoot) return "data/previews/" + previewRelative;
@@ -1293,6 +1299,8 @@ var AEV_Library = (function () {
   }
 
   function preloadFrames(urls, callback) {
+    // 内容相同的帧会复用同一个 Image。相同的 load 监听器只触发一次。
+    urls = urls.filter(function (url, index) { return urls.indexOf(url) === index; });
     var pending = urls.length;
     if (pending === 0) {
       callback();
@@ -1481,6 +1489,7 @@ var AEV_Library = (function () {
 
   function prunePresetFavorites(done) {
     var paths = [];
+    state.templates.forEach(function (item) { paths.push(item.path); });
     for (var i = 0; i < state.presets.length; i++) {
       if (state.presets[i] && state.presets[i].path) paths.push(state.presets[i].path);
     }
@@ -1508,9 +1517,13 @@ var AEV_Library = (function () {
           state.presets = data.items || [];
           state.presetFolders = data.folders || [];
           state.presetFolder = data.folder || "";
-          prunePresetFavorites(function () {
-            loadPresetIndex(renderPresetList);
-          });
+          function finish() { loadPresetIndex(renderPresetList); }
+          if (templateUI) {
+            templateUI.load(function (ok) {
+              if (ok) prunePresetFavorites(finish);
+              else finish();
+            });
+          } else prunePresetFavorites(finish);
         });
       });
     });
@@ -1578,8 +1591,9 @@ var AEV_Library = (function () {
     stopAllPreviewPlayback();
     var list = byId("presetList");
     if (!list) return;
-    state.recentPresetIds = recentIdsFor("presets", state.presets, function (item) { return item.path; });
-    var base = searchPresetItems(state.presets, state.presetQuery);
+    var library = state.presets.concat(state.templates);
+    state.recentPresetIds = recentIdsFor("presets", library, function (item) { return item.path; });
+    var base = searchPresetItems(library, state.presetQuery);
     lastPresetBase = base;
     renderPresetSidebar(base);
 
@@ -1587,8 +1601,12 @@ var AEV_Library = (function () {
     for (var v = 0; v < base.length; v++) {
       var presetItem = base[v];
       var folderPath = presetFolderPath(presetItem);
-      if (state.presetCategory === "__uncategorized__") {
-        if (presetItem.external || folderPath) continue;
+      if (state.presetCategory === "__templates__") {
+        if (!presetItem.template) continue;
+      } else if (state.presetCategory.indexOf("tpl:") === 0) {
+        if (!presetItem.template || presetItem.category !== state.presetCategory.slice(4)) continue;
+      } else if (state.presetCategory === "__uncategorized__") {
+        if (presetItem.template || presetItem.external || folderPath) continue;
       } else if (state.presetCategory.indexOf("folder:") === 0) {
         if (presetItem.external) continue;
         var wantFolder = state.presetCategory.slice(7);
@@ -1628,7 +1646,7 @@ var AEV_Library = (function () {
 
       var thumb = document.createElement("div");
       thumb.className = "preset-thumb";
-      var preview = previewForPreset(item);
+      var preview = item.template ? item.preview : previewForPreset(item);
       var animated = !!(
         preview && preview.animated !== false && (preview.frames || 1) > 1
       );
@@ -1636,6 +1654,7 @@ var AEV_Library = (function () {
         // 静态预设就显示第 0 帧、不绑 hover；动态预设沿用效果卡的
         // 预加载 + 轮播逻辑（静止时停在最后一帧）。
         attachPreview(thumb, card, preview, animated, animated ? undefined : 0);
+        if (item.template) thumb.style.backgroundSize = "contain";
         if (!animated) {
           var staticDot = document.createElement("span");
           staticDot.className = "preset-static-dot";
@@ -1654,8 +1673,9 @@ var AEV_Library = (function () {
       addButton.type = "button";
       addButton.className = "card-plus";
       addButton.textContent = "+";
-      addButton.title = L("preset.applyButton");
-      addButton.setAttribute("aria-label", L("preset.applyButton"));
+      if (item.template) addButton.title = L(item.whole ? "tpl.insertComp" : "tpl.insertLayers");
+      else addButton.title = L("preset.applyButton");
+      addButton.setAttribute("aria-label", addButton.title);
       addButton.addEventListener("pointerdown", function (event) {
         if (event.button !== undefined && event.button !== 0) return;
         event.preventDefault();
@@ -1684,7 +1704,7 @@ var AEV_Library = (function () {
       });
       thumb.appendChild(addButton);
 
-      if (!item.external) (function (preset) {
+      if (!item.external && !item.template) (function (preset) {
         var categoryButton = document.createElement("button");
         categoryButton.type = "button";
         categoryButton.className = "preset-category-toggle";
@@ -1721,7 +1741,9 @@ var AEV_Library = (function () {
 
       var category = document.createElement("span");
       category.className = "preset-category";
-      category.textContent = item.external
+      category.textContent = item.template
+        ? (item.whole ? L("tpl.precomp") : L("tpl.layers", [item.count])) + (item.category ? " · " + item.category : "")
+        : item.external
         ? "AE · " + (item.source || "外部预设")
         : presetCategoryLabel(item) || item.category || L("preset.fallbackCategory");
 
@@ -1732,7 +1754,12 @@ var AEV_Library = (function () {
       bindPresetItem(card, item);
       return card;
     }
+    list.classList.toggle("template-grid", state.presetCategory === "__templates__" ||
+      state.presetCategory.indexOf("tpl:") === 0);
     renderLazyCards(list, visible, "preset-slot", createPresetCard);
+    if (state.presetCategory === "__templates__" && !state.templates.length) {
+      list.appendChild(textSpan("template-empty", L("tpl.empty")));
+    }
   }
 
   function bindPresetItem(button, item) {
@@ -1818,6 +1845,8 @@ var AEV_Library = (function () {
     var favoriteCount = 0;
     var recentCount = 0;
     var uncategorized = 0;
+    var templateCount = 0;
+    var groups = Object.create(null);
     var aeCounts = {};
     var userTotal = 0;
     var userLabel = "用户预设";
@@ -1830,6 +1859,12 @@ var AEV_Library = (function () {
     for (var i = 0; i < items.length; i++) {
       if (isFavorite("presets", items[i].path)) favoriteCount++;
       if (state.recentPresetIds[items[i].path]) recentCount++;
+      if (items[i].template) {
+        templateCount++;
+        var group = items[i].category;
+        if (group) groups[group] = (groups[group] || 0) + 1;
+        continue;
+      }
       if (items[i].external) {
         if (isUserPreset(items[i])) {
           userTotal++;
@@ -1866,6 +1901,14 @@ var AEV_Library = (function () {
     list.appendChild(presetSidebarRow(
       "__recent__", L("recent.filter"), recentCount, false, null, true
     ));
+    list.appendChild(presetSidebarRow("__templates__", L("tpl.mine"), templateCount, false));
+    if (state.presetCategory === "__templates__" || state.presetCategory.indexOf("tpl:") === 0) {
+      Object.keys(groups).sort().forEach(function (group) {
+        var row = presetSidebarRow("tpl:" + group, group, groups[group], false);
+        row.className = "template-group";
+        list.appendChild(row);
+      });
+    }
     list.appendChild(presetSidebarRow(
       "all", L("preset.allCategories"), items.length, false
     ));
@@ -2100,6 +2143,14 @@ var AEV_Library = (function () {
     if (!menu) return;
     menu.textContent = "";
     menu.appendChild(menuTitle(item.name));
+    if (item.template) {
+      menu.appendChild(menuButton(L("tpl.insertLayers"), false, false, function () { templateUI.insert(item, false); }));
+      menu.appendChild(menuButton(L("tpl.insertComp"), false, false, function () { templateUI.insert(item, true); }));
+      menu.appendChild(menuButton(L("tpl.edit"), false, false, function () { templateUI.edit(item, false); }));
+      menu.appendChild(menuButton(L("tpl.remove"), false, true, function () { templateUI.edit(item, true); }));
+      showPresetCategoryMenu(x, y);
+      return;
+    }
     menu.appendChild(menuButton(L("preset.applyButton"), false, false, function () {
       applyPreset(item);
     }));
@@ -2218,6 +2269,7 @@ var AEV_Library = (function () {
    * 自动新建的图层用 remove() 删掉（依据 T0.4 实测结论）。
    */
   function applyPreset(item) {
+    if (item.template) { templateUI.insert(item, item.whole); return; }
     setStatus(state.lang === "zh" ? "正在检查 AE 应用目标…" : "Checking AE target…", false);
     ensureExtensionPath(function (pathError) {
       if (pathError) {
@@ -2441,7 +2493,10 @@ var AEV_Library = (function () {
 
     if (view === "presets") {
       // 只重读预览索引，不重扫整个预设库：Hub 可能在面板打开期间写入新预览。
-      if (state.presets.length || state.presetFolder) refreshPresetPreviews();
+      if (state.presets.length || state.presetFolder) {
+        if (templateUI) templateUI.load(refreshPresetPreviews);
+        else refreshPresetPreviews();
+      }
       else loadPresetLibrary();
     }
     // 曲线视图是常驻的曲线模板：进入只重绘，不去读 AE（读只发生在按「应用」时）
@@ -2454,6 +2509,11 @@ var AEV_Library = (function () {
   }
 
   function boot() {
+    if (window.AEV_TemplateUI && byId("btnSaveTemplate")) {
+      templateUI = AEV_TemplateUI.init(state, engine, parseEngineResult, L, setStatus,
+        function () { templateUI.load(renderPresetList); },
+        function (kind, path) { recordRecent(kind, path); renderPresetList(); });
+    }
     loadThumbPreferences();
     if (window.AEV_Prefs) state.effectBackground = AEV_Prefs.effectBackground();
     // 首屏：把 data-i18n 的静态文案对齐到当前语言（默认中文，等价于无操作）

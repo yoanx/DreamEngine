@@ -1,0 +1,80 @@
+#btnSaveTemplate {
+  color: var(--text);
+  background: var(--accent-soft);
+  border-color: var(--border-strong);
+}
+
+#btnSaveTemplate:hover { border-color: var(--accent); }
+#templateProgress, .template-empty {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+#templateProgress.failed { color: var(--danger); }
+#templateDialog {
+  margin: auto;
+  width: 328px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 16px;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 12px;
+}
+#templateDialog::backdrop { background: rgba(0, 0, 0, .48); }
+#templateDialog [hidden] { display: none; }
+#templateDialog h3 { font-size: 14px; margin: 0 0 16px; }
+.template-scope {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg);
+}
+.template-scope button {
+  font: inherit;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--muted);
+  border-radius: 6px;
+  min-height: 28px;
+  cursor: pointer;
+}
+.template-scope button[aria-pressed="true"] {
+  color: var(--text);
+  border-color: var(--border-strong);
+  background: var(--accent-soft);
+}
+.template-scope button:disabled { opacity: .5; cursor: default; }
+#templateFields label { display: block; margin-top: 12px; }
+#templateFields input {
+  margin-top: 5px;
+  width: 100%;
+  padding: 7px 8px;
+  font: inherit;
+  color: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+}
+#templateFields input:focus { outline: none; border-color: var(--accent); }
+#templateCollectRow { display: flex; align-items: center; margin-top: 12px; }
+#templateCollect { margin: 0 6px 0 0; }
+#templateHint, #templateError { margin: 12px 0; line-height: 1.6; overflow-wrap: anywhere; }
+#templateHint { color: var(--muted); }
+#templateError { color: var(--danger); }
+#templateDialog .curve-dialog-primary { background: var(--accent-soft); }
+#presetCategories .template-group .category-item { padding-left: 20px; }
+#presetList.template-grid .preset-slot { min-height: 0; }
+#presetList.template-grid .preset-thumb,
+#presetList.template-grid .preset-slot:not(.mounted)::before { padding-top: 62.5%; }
+#presetList .template-empty { grid-column: 1 / -1; padding: 12px 0; }
+@media (max-width: 448px) {
+  #btnSaveTemplate span { display: none; }
+  #btnSaveTemplate { padding: 0 7px; }
+}

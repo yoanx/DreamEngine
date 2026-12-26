@@ -122,7 +122,8 @@ var Bridge = (function () {
     "engine/previewgen.jsx",
     "engine/plugin_state.jsx",
     "engine/catalog.jsx",
-    "engine/presets.jsx"
+    "engine/presets.jsx",
+    "engine/layer_templates.jsx"
   ];
 
   /** 加载 engine 全部模块并求值一个表达式。

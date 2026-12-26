@@ -293,7 +293,9 @@ var AEV_Store = (function () {
             try { if (temp.exists) temp.remove(); } catch (eClean2) {}
             return "ERR:替换失败 " + file.fsName;
         }
-        try { if (temp.exists) temp.remove(); } catch (eClean3) {}
+        // AE 的 File.rename 成功后，temp 对象本身会指向目标文件。
+        // 只有 copy 回退或仍指向旧路径时才需要清理临时文件。
+        try { if (temp.fsName !== file.fsName && temp.exists) temp.remove(); } catch (eClean3) {}
         return "OK:" + file.fsName;
     }
 
@@ -442,6 +444,7 @@ var AEV_Store = (function () {
 
     return {
         ROOT_NAME: ROOT_NAME,
+        parseJson: parseJson,
         userRootFolder: userRootFolder,
         presetRootFolder: presetRootFolder,
         ensureUserRoot: ensureUserRoot,

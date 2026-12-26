@@ -521,6 +521,22 @@ test("store 把所有数据写在 我的文档/DreamEngine 下", () => {
   assert.match(source, /Folder\.myDocuments\.fsName/);
 });
 
+test("store 写入后保留 AE File.rename 指向的新文件", () => {
+  const fs = makeFsMock(true);
+  fs.File.prototype.rename = function (dest) {
+    fs.written.delete(this.path);
+    this.path = dest;
+    fs.written.add(dest);
+    return true;
+  };
+  const { AEV_Store: store } = loadModules([`${ENGINE}/store.jsx`], fs);
+  for (const phase of ["opening", "rendering"]) {
+    const result = store.writeText("templates/test/progress.json", JSON.stringify({ phase }));
+    assert.match(result, /^OK:/);
+    assert.deepEqual([...fs.written], ["C:/docs/DreamEngine/templates/test/progress.json"]);
+  }
+});
+
 /* ---------- 5. bridge 加载顺序 ---------- */
 
 test("bridge 只加载面板需要的只读预览模块", () => {

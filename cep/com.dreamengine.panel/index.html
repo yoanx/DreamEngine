@@ -7,6 +7,7 @@
   <title>DreamEngine</title>
   <link rel="stylesheet" href="css/style.css"/>
   <link rel="stylesheet" href="css/orbit.css"/>
+  <link rel="stylesheet" href="css/layer_templates.css"/>
   <!-- 内核能力标记：必须在 body 渲染前跑完，否则首帧会闪一下没有间距的布局 -->
   <script src="js/compat.js"></script>
 </head>
@@ -91,6 +92,13 @@
       <div class="preset-head">
         <h2 data-i18n="preset.title">预设库</h2>
         <div class="preset-tools">
+          <button class="hub-button" id="btnSaveTemplate" type="button"
+                  title="存为模板" aria-label="存为模板" data-i18n-title="tpl.save" data-i18n-aria="tpl.save">
+            <svg viewBox="0 0 24 24" aria-hidden="true" stroke-linejoin="round" stroke-linecap="round">
+              <path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-4-7 4zM9 10h6M12 7v6"/>
+            </svg>
+            <span data-i18n="tpl.save">存为模板</span>
+          </button>
           <button class="hub-button" id="btnOpenHub" type="button"
                   title="打开 DreamEngine Hub" aria-label="打开 DreamEngine Hub"
                   data-i18n-title="preset.openHub" data-i18n-aria="preset.openHub">
@@ -104,8 +112,37 @@
           </button>
         </div>
       </div>
+      <div id="templateProgress" role="status" hidden></div>
       <div class="preset-grid" id="presetList"></div>
     </div>
+    <dialog id="templateDialog" aria-labelledby="templateTitle">
+      <form id="templateForm">
+        <h3 id="templateTitle"></h3>
+        <div class="template-scope" id="templateScope">
+          <button type="button" id="templateSelected"></button>
+          <button type="button" id="templateWhole" data-i18n="tpl.whole">整个合成</button>
+        </div>
+        <div id="templateFields">
+          <label><span data-i18n="tpl.name">模板名称</span>
+            <input id="templateName" type="text" maxlength="96" autocomplete="off" required/>
+          </label>
+          <label><span data-i18n="tpl.category">分类（可选）</span>
+            <input id="templateCategory" type="text" list="templateCategories" maxlength="96" autocomplete="off"/>
+          </label>
+          <datalist id="templateCategories"></datalist>
+        </div>
+        <label id="templateCollectRow">
+          <input id="templateCollect" type="checkbox" checked/>
+          <span data-i18n="tpl.collect">一并复制外部素材</span>
+        </label>
+        <p id="templateHint"></p>
+        <p id="templateError" role="alert" hidden></p>
+        <div class="curve-conflict-actions">
+          <button type="button" class="action-button" id="templateCancel" data-i18n="preset.deleteCancel">取消</button>
+          <button type="submit" class="action-button curve-dialog-primary" id="templateConfirm"></button>
+        </div>
+      </form>
+    </dialog>
     <div class="curve-conflict preset-delete-dialog" id="presetDeleteDialog" hidden role="alertdialog"
          aria-label="删除预设" data-i18n-aria="preset.deleteTitle">
       <h3 data-i18n="preset.deleteTitle">删除预设</h3>
@@ -448,6 +485,7 @@
   <script src="js/sticky_shadow.js"></script>
   <script src="js/orbit.js"></script>
   <script src="js/preset_identity.js"></script>
+  <script src="js/layer_templates.js"></script>
   <script src="js/library.js"></script>
   <!-- 卡片悬停 3D 聚焦：委托绑定，卡片重建后依然生效 -->
   <script src="js/card_tilt.js"></script>

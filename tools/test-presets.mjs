@@ -1485,6 +1485,115 @@ test("预设右键菜单可直接应用，加号使用 pointerdown 且卡片不�
   assert.match(css, /\.card-plus\s*\{[\s\S]*?width:\s*26px;[\s\S]*?height:\s*26px;/);
 });
 
+test("模板预览的重复帧只等一次加载，仍保留原有播放时长", () => {
+  const src = read("cep/com.dreamengine.panel/js/library.js");
+  const preload = src.slice(src.indexOf("function preloadFrames("), src.indexOf("/* ---------- 预设库（M3）"));
+  const events = new Map();
+  const ctx = vm.createContext({
+    frameImage(url) {
+      return { addEventListener(type, cb) { if (type === "load") events.set(url, cb); } };
+    }
+  });
+  vm.runInContext(preload, ctx);
+  let played = 0;
+  const urls = ["a", "b", "b", "b"];
+  ctx.preloadFrames(urls, () => { played++; });
+  events.get("a")();
+  assert.equal(played, 0);
+  events.get("b")();
+  assert.equal(played, 1);
+  assert.equal(urls.length, 4);
+});
+
+function templateEngine() {
+  const files = new Map();
+  const store = {
+    readText: key => files.get(key) || "",
+    writeText(key, text) { files.set(key, text); return "OK:" + key; },
+    fileAt: key => ({ fsName: key, exists: files.has(key) }),
+    writePermission: () => 1
+  };
+  class CompItem {}
+  class FolderItem {}
+  class File { constructor(path) { this.fsName = path; this.exists = true; } }
+  class Folder extends File {}
+  Folder.appPackage = { fsName: "After Effects/Support Files" };
+  const target = Object.assign(new CompItem(), {
+    id: 9, name: "目标", selectedLayers: [{ name: "文字", index: 2, selected: true }],
+    time: 3, numLayers: 2
+  });
+  const project = { activeItem: target, file: null, dirty: true };
+  const app = { project, version: "18.0x39" };
+  const ctx = vm.createContext({ app, CompItem, FolderItem, File, Folder, ImportOptions: File });
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/store.jsx"), ctx);
+  Object.assign(ctx.AEV_Store, store);
+  vm.runInContext(read("cep/com.dreamengine.panel/engine/layer_templates.jsx"), ctx);
+  const request = (action, args = {}) => JSON.parse(ctx.AEV_LayerTemplates.request(action, JSON.stringify(args)));
+  return { files, app, project, target, request, CompItem, FolderItem };
+}
+
+test("保存模板先核对选区，取消另存工程时不创建模板文件", () => {
+  const { files, project, target, request } = templateEngine();
+  const context = request("context");
+  assert.equal(context.dirty, true);
+  assert.deepEqual(context.selected, [2]);
+  let prompts = 0;
+  project.saveWithDialog = () => { prompts++; return false; };
+  const args = { context, name: "标题" };
+  target.selectedLayers = [];
+  assert.equal(request("prepare", args).reason, "changed");
+  assert.equal(prompts, 0);
+  assert.equal(request("prepare", { ...args, whole: true }).cancelled, true);
+  assert.equal(prompts, 1);
+  assert.equal(files.size, 0);
+});
+
+test("模板名称和分类独立于工程路径，高版本拦截和移出模板库保留引用文件", () => {
+  const { files, request } = templateEngine();
+  const dir = "templates/t12_ab/";
+  const id = "t12_ab";
+  files.set(dir + "info.json", JSON.stringify({ id, name: "A", version: "26.5", count: 3 }));
+  files.set(dir + "template.aep", "aep");
+  assert.equal(request("insert", { id }).reason, "newer_version");
+  assert.equal(request("edit", { id: "../bad", name: "B" }).reason, "invalid_template");
+  assert.equal(request("edit", { id, name: ' 新"标题" ', category: "文字" }).status, "ok");
+  const info = JSON.parse(files.get(dir + "info.json"));
+  assert.equal(info.name, '新"标题"');
+  assert.equal(info.category, "文字");
+  assert.equal(request("edit", { id, remove: true }).status, "ok");
+  assert.equal(request("insert", { id }).reason, "missing");
+  assert.equal(files.get(dir + "template.aep"), "aep");
+});
+
+test("插入图层途中失败会移除本次新增的图层和导入目录，恢复原选区", () => {
+  const { app, project, target, files, request, CompItem, FolderItem } = templateEngine();
+  const id = "t12_ab";
+  files.set("templates/" + id + "/info.json", JSON.stringify({ id, version: "18.0", count: 2, anchor: 1 }));
+  files.set("templates/" + id + "/template.aep", "aep");
+  const donor = Object.assign(new CompItem(), {
+    comment: "DreamEngine/" + id, numLayers: 2,
+    layer: index => ({
+      startTime: 0,
+      copyToComp(dest) {
+        if (index === 1) throw new Error("copy_failed");
+        dest.numLayers++;
+      }
+    })
+  });
+  let cleaned = 0, depth = 0;
+  target.layer = () => ({ remove() { target.numLayers--; } });
+  project.importFile = () => Object.assign(new FolderItem(), {
+    numItems: 1, item: () => donor, remove: () => { cleaned++; }
+  });
+  app.beginUndoGroup = () => { depth++; };
+  app.endUndoGroup = () => { depth--; };
+  assert.equal(request("insert", { id }).reason, "copy_failed");
+  assert.equal(target.numLayers, 2);
+  assert.equal(target.selectedLayers[0].selected, true);
+  assert.equal(cleaned, 1);
+  assert.equal(depth, 0);
+});
+
 /* ---------- 运行 ---------- */
 
 let failed = 0;
